@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -121,14 +124,22 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                 shadowElevation = 12.dp,
             ) {
                 Column(modifier = Modifier.padding(28.dp)) {
+                    Image(
+                        painter = painterResource(R.drawable.logo_edificio),
+                        contentDescription = "Logo La Mar 2020",
+                        modifier = Modifier
+                            .size(80.dp)
+                            .align(Alignment.CenterHorizontally),
+                    )
+                    Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "🏢 ${stringResource(R.string.app_name)}",
+                        text = "${stringResource(R.string.app_name)} — Control de Edificio",
                         style = MaterialTheme.typography.headlineMedium,
                         color = TextoPrincipal,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Control de edificio — inicia sesión según tu rol.",
+                        text = "Inicia sesión según tu rol.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextoSecundario,
                     )
