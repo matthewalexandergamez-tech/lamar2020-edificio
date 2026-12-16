@@ -17,12 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.EstadoAcceso
+import pe.condominio.app.data.model.EstadoCompra
 import pe.condominio.app.data.model.EstadoGasto
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoPaquete
+import pe.condominio.app.data.model.EstadoReposicion
 import pe.condominio.app.data.model.EstadoReserva
+import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.domain.medidoresVisibles
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.KpiCard
@@ -33,8 +38,8 @@ import pe.condominio.app.ui.theme.TextoSecundario
 
 @Composable
 fun DashboardScreen(data: AppData, sesion: Usuario) {
-    val kpis: List<Pair<String, Int>> = if (sesion.rol == Rol.PROPIETARIO) {
-        listOf(
+    val kpis: List<Pair<String, Int>> = when (sesion.rol) {
+        Rol.PROPIETARIO -> listOf(
             "Mis paquetes por recoger" to data.paquetes.count {
                 it.depto == sesion.depto && it.estado == EstadoPaquete.RECIBIDO
             },
@@ -42,14 +47,46 @@ fun DashboardScreen(data: AppData, sesion: Usuario) {
                 it.depto == sesion.depto && it.estado == EstadoGasto.PENDIENTE
             },
             "Mis reservas" to data.reservas.count { it.depto == sesion.depto },
+            "Mis lecturas de agua" to data.medidoresVisibles(sesion).size,
+        )
+
+        Rol.INQUILINO -> listOf(
+            "Mis paquetes por recoger" to data.paquetes.count {
+                it.depto == sesion.depto && it.estado == EstadoPaquete.RECIBIDO
+            },
+            "Accesos en el edificio" to data.visitas.count {
+                it.depto == sesion.depto && it.estado == EstadoAcceso.EN_EDIFICIO
+            },
+            "Mis reservas" to data.reservas.count { it.depto == sesion.depto },
             "Anuncios" to data.anuncios.size,
         )
-    } else {
-        listOf(
+
+        Rol.CONSERJE -> listOf(
+            "Paquetes por recoger" to data.paquetes.count { it.estado == EstadoPaquete.RECIBIDO },
+            "Personas en el edificio" to data.visitas.count { it.estado == EstadoAcceso.EN_EDIFICIO },
+            "Entregas pendientes" to data.reservas.count {
+                it.estado == EstadoReserva.CONFIRMADA && it.estadoEntrega == null
+            },
+            "Ítems por pedir" to data.inventario.count {
+                it.estadoReposicion == EstadoReposicion.POR_PEDIR
+            },
+            "Solicitudes por atender" to data.solicitudesServicio.count {
+                it.estado != EstadoSolicitud.FINALIZADO
+            },
+            "Reembolsos por pagar" to data.compras.count {
+                it.estado == EstadoCompra.POR_PAGAR
+            },
+        )
+
+        Rol.ADMIN -> listOf(
             "Paquetes por recoger" to data.paquetes.count { it.estado == EstadoPaquete.RECIBIDO },
             "Cuotas pendientes" to data.gastos.count { it.estado == EstadoGasto.PENDIENTE },
-            "Reservas pendientes" to data.reservas.count { it.estado == EstadoReserva.PENDIENTE },
+            "Reservas por confirmar" to data.reservas.count { it.estado == EstadoReserva.PENDIENTE },
             "Incidencias abiertas" to data.incidencias.count { it.estado == EstadoIncidencia.ABIERTA },
+            "Solicitudes de servicio" to data.solicitudesServicio.count {
+                it.estado != EstadoSolicitud.FINALIZADO
+            },
+            "Pagos por completar" to data.compras.count { it.estado == EstadoCompra.POR_PAGAR },
         )
     }
 

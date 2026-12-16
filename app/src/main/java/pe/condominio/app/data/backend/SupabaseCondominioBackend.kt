@@ -18,71 +18,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pe.condominio.app.R
-import pe.condominio.app.data.model.Anuncio
-import pe.condominio.app.data.model.AppData
-import pe.condominio.app.data.model.Catalogos
-import pe.condominio.app.data.model.ChecklistItem
-import pe.condominio.app.data.model.ChecklistRegistro
-import pe.condominio.app.data.model.Departamento
-import pe.condominio.app.data.model.EstadoChecklist
-import pe.condominio.app.data.model.EstadoGasto
-import pe.condominio.app.data.model.EstadoIncidencia
-import pe.condominio.app.data.model.EstadoPaquete
-import pe.condominio.app.data.model.EstadoReserva
-import pe.condominio.app.data.model.Evento
-import pe.condominio.app.data.model.FotoIncidencia
-import pe.condominio.app.data.model.Gasto
-import pe.condominio.app.data.model.Incidencia
-import pe.condominio.app.data.model.Paquete
-import pe.condominio.app.data.model.Reserva
-import pe.condominio.app.data.model.Rol
-import pe.condominio.app.data.model.Turno
-import pe.condominio.app.data.model.Usuario
-import pe.condominio.app.data.model.Visita
-import pe.condominio.app.data.remote.AnuncioDto
-import pe.condominio.app.data.remote.AnuncioInsert
-import pe.condominio.app.data.remote.ChecklistItemDto
-import pe.condominio.app.data.remote.ChecklistItemInsert
-import pe.condominio.app.data.remote.ChecklistPlantillaDto
-import pe.condominio.app.data.remote.ChecklistPlantillaInsert
-import pe.condominio.app.data.remote.ChecklistRegistroDto
-import pe.condominio.app.data.remote.ChecklistRegistroInsert
-import pe.condominio.app.data.remote.DepartamentoDto
-import pe.condominio.app.data.remote.EventoDto
-import pe.condominio.app.data.remote.GastoDto
-import pe.condominio.app.data.remote.GastoInsert
-import pe.condominio.app.data.remote.IncidenciaDto
-import pe.condominio.app.data.remote.IncidenciaFotoDto
-import pe.condominio.app.data.remote.IncidenciaFotoInsert
-import pe.condominio.app.data.remote.IncidenciaInsert
-import pe.condominio.app.data.remote.PaqueteDto
-import pe.condominio.app.data.remote.PaqueteInsert
-import pe.condominio.app.data.remote.PerfilDto
-import pe.condominio.app.data.remote.ReservaDto
-import pe.condominio.app.data.remote.ReservaInsert
-import pe.condominio.app.data.remote.VisitaDto
-import pe.condominio.app.data.remote.VisitaInsert
-import pe.condominio.app.data.remote.SupabaseClientProvider
-import pe.condominio.app.domain.fotoVencida
-import pe.condominio.app.domain.formatearMonto
-import pe.condominio.app.domain.puedeConfirmarReservas
-import pe.condominio.app.domain.puedeEditarPlantilla
-import pe.condominio.app.domain.puedeGestionarGastos
-import pe.condominio.app.domain.puedeGestionarPaquetes
-import pe.condominio.app.domain.puedePublicarAnuncios
-import pe.condominio.app.domain.puedeRegistrarVisitas
-import pe.condominio.app.domain.puedeResolverIncidencias
-import pe.condominio.app.domain.puedeVerChecklist
+import pe.condominio.app.data.model.*
+import pe.condominio.app.data.remote.*
+import pe.condominio.app.domain.*
 import pe.condominio.app.util.Fechas
 import pe.condominio.app.util.PhotoManager
 import java.io.File
 import java.time.Instant
+import kotlin.math.abs
 
 /**
  * Backend real con Supabase:
  * - Auth (correo/contraseña) y sesión persistente.
  * - PostgREST sobre el esquema aislado "condominio".
- * - Storage privado para fotos de incidencias.
+ * - Storage privado para todas las fotos (bucket "incidencias").
  * - La app mantiene la misma forma de AppData; RLS filtra los datos por rol/depto.
  */
 class SupabaseCondominioBackend(context: Context) : CondominioBackend {
@@ -97,6 +46,9 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
     override val sesion: StateFlow<Usuario?> = _sesion.asStateFlow()
     override val cargando: StateFlow<Boolean> = _cargando.asStateFlow()
 
+    /** Evita volver a descargar la misma foto en cada recarga. */
+    private val cacheFotos = mutableMapOf<String, FotoIncidencia?>()
+
     /* ============ SESIÓN ============ */
 
     override suspend fun iniciar() {
@@ -109,7 +61,12 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 return
             }
 
-            val perfil = obtenerPerfil(userId)
+            var perfil = obtenerPerfil(userId)
+            if (perfil == null) {
+                // Cuenta creada por autoregistro pero sin perfil (p. ej. correo recién confirmado).
+                activarCuenta(null)
+                perfil = obtenerPerfil(userId)
+            }
             if (perfil == null) {
                 runCatching { supabase.auth.signOut() }
                 _cargando.value = false
@@ -118,6 +75,12 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
             val usuario = perfil.aUsuario()
             cargarDatos()
+            if (usuario.rol == Rol.INQUILINO && !tieneAccesoInquilino(usuario)) {
+                runCatching { supabase.auth.signOut() }
+                _sesion.value = null
+                _data.value = AppData()
+                return
+            }
             _sesion.value = usuario
             purgarAutomaticoSiAdmin(usuario)
         } catch (e: CancellationException) {
@@ -144,15 +107,25 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
             val userId = supabase.auth.currentUserOrNull()?.id
                 ?: return "No se pudo obtener el usuario autenticado."
-            val perfil = obtenerPerfil(userId)
+            var perfil = obtenerPerfil(userId)
+            if (perfil == null) {
+                activarCuenta(null)
+                perfil = obtenerPerfil(userId)
+            }
             if (perfil == null) {
                 runCatching { supabase.auth.signOut() }
-                return "Tu cuenta no tiene perfil de ${appContext.getString(R.string.app_name)}. Pide al administrador que ejecute el seed."
+                return "Tu cuenta no figura en el padrón del edificio. Pide al conserje que te registre."
             }
 
             val usuario = perfil.aUsuario()
-            registrarEvento("Acceso", "${usuario.nombre} (${usuario.rol.label}) inició sesión")
             cargarDatos()
+            if (usuario.rol == Rol.INQUILINO && !tieneAccesoInquilino(usuario)) {
+                runCatching { supabase.auth.signOut() }
+                _sesion.value = null
+                _data.value = AppData()
+                return "Tu acceso como inquilino temporal venció. Contacta al propietario."
+            }
+            registrarEvento("Acceso", "${usuario.nombre} (${usuario.rol.label}) inició sesión")
             _sesion.value = usuario
             purgarAutomaticoSiAdmin(usuario)
             null
@@ -175,6 +148,48 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         } finally {
             _sesion.value = null
             _data.value = AppData()
+            cacheFotos.clear()
+        }
+    }
+
+    /**
+     * Autoregistro: crea la cuenta Auth y activa el perfil contra el padrón.
+     * Si Supabase exige confirmar el correo, el perfil se activa en el primer login.
+     */
+    override suspend fun registrarPropietario(nombre: String, email: String, password: String): String? {
+        val nombreLimpio = nombre.trim()
+        val correoLimpio = email.trim().lowercase()
+        if (nombreLimpio.isBlank()) return "Ingresa tu nombre completo."
+        if (correoLimpio.isBlank() || !correoLimpio.contains("@")) return "Ingresa un correo válido."
+        if (password.length < 6) return "La contraseña debe tener al menos 6 caracteres."
+
+        return try {
+            supabase.auth.signUpWith(Email) {
+                this.email = correoLimpio
+                this.password = password
+            }
+            val userId = supabase.auth.currentUserOrNull()?.id
+            if (userId == null) {
+                return "Cuenta creada. Confirma tu correo y luego inicia sesión."
+            }
+
+            activarCuenta(nombreLimpio)
+            val perfil = obtenerPerfil(userId)
+            if (perfil == null) {
+                return "Ese correo no figura en el padrón del edificio. Pide al conserje que te registre."
+            }
+
+            val usuario = perfil.aUsuario()
+            registrarEvento("Acceso", "Activó su cuenta de ${usuario.rol.label} ($correoLimpio)")
+            cargarDatos()
+            _sesion.value = usuario
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Autoregistro falló", e)
+            runCatching { supabase.auth.signOut() }
+            mensajeErrorLogin(e)
         }
     }
 
@@ -182,6 +197,19 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         supabase.postgrest.from("perfiles")
             .select { filter { eq("id", userId) } }
             .decodeSingleOrNull<PerfilDto>()
+
+    private suspend fun activarCuenta(nombre: String?): Boolean = try {
+        supabase.postgrest.rpc(
+            "activar_cuenta",
+            buildJsonObject { put("p_nombre", nombre) },
+        )
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "No se pudo activar la cuenta contra el padrón", e)
+        false
+    }
 
     /* ============ CARGA DE DATOS ============ */
 
@@ -194,6 +222,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             supabase.postgrest.from("departamentos").select { order("numero", Order.ASCENDING) }
                 .decodeList<DepartamentoDto>()
         }
+        val inquilinos = async { cargarSeguro("inquilinos") { supabase.postgrest.from("inquilinos").select { order("id", Order.DESCENDING) }.decodeList<InquilinoDto>() } }
         val paquetes = async {
             supabase.postgrest.from("paquetes").select { order("id", Order.DESCENDING) }
                 .decodeList<PaqueteDto>()
@@ -206,6 +235,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             supabase.postgrest.from("reservas").select { order("id", Order.DESCENDING) }
                 .decodeList<ReservaDto>()
         }
+        val reservaFotos = async { cargarSeguro("reserva_fotos") { supabase.postgrest.from("reserva_fotos").select { order("ts", Order.DESCENDING) }.decodeList<ReservaFotoDto>() } }
         val gastos = async {
             supabase.postgrest.from("gastos").select { order("id", Order.DESCENDING) }
                 .decodeList<GastoDto>()
@@ -222,6 +252,11 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             supabase.postgrest.from("incidencia_fotos").select { order("ts", Order.DESCENDING) }
                 .decodeList<IncidenciaFotoDto>()
         }
+        val medidores = async { cargarSeguro("medidores") { supabase.postgrest.from("medidores").select { order("id", Order.DESCENDING) }.decodeList<MedidorDto>() } }
+        val directorio = async { cargarSeguro("directorio") { supabase.postgrest.from("directorio").select { order("id", Order.DESCENDING) }.decodeList<DirectorioDto>() } }
+        val solicitudes = async { cargarSeguro("solicitudes_servicio") { supabase.postgrest.from("solicitudes_servicio").select { order("id", Order.DESCENDING) }.decodeList<SolicitudServicioDto>() } }
+        val inventario = async { cargarSeguro("inventario") { supabase.postgrest.from("inventario").select { order("id", Order.DESCENDING) }.decodeList<InventarioDto>() } }
+        val compras = async { cargarSeguro("compras") { supabase.postgrest.from("compras").select { order("id", Order.DESCENDING) }.decodeList<CompraDto>() } }
         val plantilla = async {
             supabase.postgrest.from("checklist_plantilla").select { order("orden", Order.ASCENDING) }
                 .decodeList<ChecklistPlantillaDto>()
@@ -240,23 +275,24 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
 
         val fotosPreparadas = prepararFotos(fotos.await())
+        val fotosReserva = reservaFotos.await().groupBy { it.reservaId }
         val itemsPorRegistro = items.await().groupBy { it.registroId }
 
         _data.value = AppData(
             usuarios = perfiles.await().map { it.aUsuario() },
-            departamentos = departamentos.await().map {
-                Departamento(numero = it.numero, propietario = it.propietario, ocupado = it.ocupado)
-            },
-            paquetes = paquetes.await().map {
+            departamentos = departamentos.await().map { it.aDepartamento() },
+            inquilinos = inquilinos.await().map { it.aInquilino() },
+            paquetes = paquetes.await().map { dto ->
                 Paquete(
-                    id = it.id,
-                    depto = it.depto,
-                    remitente = it.remitente,
-                    descripcion = it.descripcion,
-                    fecha = Fechas.aFechaHoraVisible(it.fecha),
-                    estado = EstadoPaquete.entries.firstOrNull { e -> e.label == it.estado }
+                    id = dto.id,
+                    depto = dto.depto,
+                    remitente = dto.remitente,
+                    descripcion = dto.descripcion,
+                    fecha = Fechas.aFechaHoraVisible(dto.fecha),
+                    estado = EstadoPaquete.entries.firstOrNull { e -> e.label == dto.estado }
                         ?: EstadoPaquete.RECIBIDO,
-                    registradoPor = it.registradoPorNombre,
+                    registradoPor = dto.registradoPorNombre,
+                    foto = fotoDe(dto.fotoStoragePath, dto.fecha),
                 )
             },
             visitas = visitas.await().map {
@@ -266,17 +302,35 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     depto = it.depto,
                     motivo = it.motivo,
                     fecha = Fechas.aFechaHoraVisible(it.fecha),
+                    tipo = TipoAcceso.entries.firstOrNull { e -> e.label == it.tipo }
+                        ?: TipoAcceso.VISITA_RESIDENTE,
+                    estado = EstadoAcceso.entries.firstOrNull { e -> e.label == it.estado }
+                        ?: EstadoAcceso.EN_EDIFICIO,
+                    horaIngreso = it.horaIngreso?.let { h -> Fechas.horaVisible(h) }.orEmpty(),
+                    horaSalida = it.horaSalida?.let { h -> Fechas.horaVisible(h) },
+                    registradoPor = it.registradoPorNombre,
                 )
             },
-            reservas = reservas.await().map {
+            reservas = reservas.await().map { dto ->
                 Reserva(
-                    id = it.id,
-                    area = it.area,
-                    depto = it.depto,
-                    fecha = it.fecha.take(10),
-                    hora = Fechas.horaVisible(it.hora),
-                    estado = EstadoReserva.entries.firstOrNull { e -> e.label == it.estado }
+                    id = dto.id,
+                    area = dto.area,
+                    depto = dto.depto,
+                    fecha = dto.fecha.take(10),
+                    hora = Fechas.horaVisible(dto.hora),
+                    horaFin = dto.horaFin?.let { h -> Fechas.horaVisible(h) }.orEmpty(),
+                    estado = EstadoReserva.entries.firstOrNull { e -> e.label == dto.estado }
                         ?: EstadoReserva.PENDIENTE,
+                    solicitaLimpieza = dto.solicitaLimpieza,
+                    estadoEntrega = dto.estadoEntrega?.let { texto ->
+                        EstadoEntrega.entries.firstOrNull { e -> e.label == texto }
+                    },
+                    observacionesEntrega = dto.observacionesEntrega,
+                    fotosEntrega = fotosReserva[dto.id].orEmpty().mapNotNull { foto ->
+                        fotoDe(foto.storagePath, foto.ts)
+                    },
+                    entregaReportadaPor = dto.entregaReportadaPorNombre,
+                    entregaEl = dto.entregaEl?.let { Fechas.aFechaHoraVisible(it) },
                 )
             },
             gastos = gastos.await().map {
@@ -308,6 +362,84 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         ?: EstadoIncidencia.ABIERTA,
                     fecha = Fechas.aFechaVisible(dto.fecha),
                     fotos = fotosPreparadas[dto.id].orEmpty(),
+                )
+            },
+            medidores = medidores.await().map { dto ->
+                Medidor(
+                    id = dto.id,
+                    periodo = dto.periodo,
+                    tipo = TipoMedidor.entries.firstOrNull { e -> e.label == dto.tipo }
+                        ?: TipoMedidor.AGUA_DEPTO,
+                    depto = dto.depto,
+                    lecturaAnterior = dto.lecturaAnterior,
+                    lecturaActual = dto.lecturaActual,
+                    foto = fotoDe(dto.fotoStoragePath, dto.fecha),
+                    costo = dto.costo,
+                    notas = dto.notas,
+                    publicado = dto.publicado,
+                    registradoPor = dto.registradoPorNombre,
+                    fecha = Fechas.aFechaHoraVisible(dto.fecha),
+                )
+            },
+            directorio = directorio.await().map {
+                Directorio(
+                    id = it.id,
+                    nombre = it.nombre,
+                    categoria = it.categoria,
+                    telefono = it.telefono,
+                    whatsapp = it.whatsapp,
+                    direccion = it.direccion,
+                    notas = it.notas,
+                    tipo = TipoDirectorio.entries.firstOrNull { t -> t.label == it.tipo }
+                        ?: TipoDirectorio.LOCAL_DELIVERY,
+                    activo = it.activo,
+                )
+            },
+            solicitudesServicio = solicitudes.await().map {
+                SolicitudServicio(
+                    id = it.id,
+                    servicioId = it.servicioId,
+                    servicioNombre = it.servicioNombre,
+                    depto = it.depto,
+                    detalle = it.detalle,
+                    estado = EstadoSolicitud.entries.firstOrNull { e -> e.label == it.estado }
+                        ?: EstadoSolicitud.PENDIENTE_CONTACTO,
+                    fecha = Fechas.aFechaHoraVisible(it.fecha),
+                    actualizado = Fechas.aFechaHoraVisible(it.actualizado),
+                )
+            },
+            inventario = inventario.await().map { dto ->
+                InventarioItem(
+                    id = dto.id,
+                    nombre = dto.nombre,
+                    categoria = CategoriaInventario.entries.firstOrNull { e -> e.label == dto.categoria }
+                        ?: CategoriaInventario.HERRAMIENTAS_EQUIPOS,
+                    cantidad = dto.cantidad,
+                    estadoFisico = EstadoFisico.entries.firstOrNull { e -> e.label == dto.estadoFisico }
+                        ?: EstadoFisico.BUENO,
+                    estadoReposicion = EstadoReposicion.entries.firstOrNull { e -> e.label == dto.estadoReposicion }
+                        ?: EstadoReposicion.DISPONIBLE,
+                    foto = fotoDe(dto.fotoStoragePath, null),
+                    notas = dto.notas,
+                )
+            },
+            compras = compras.await().map { dto ->
+                Compra(
+                    id = dto.id,
+                    tipo = TipoCompra.entries.firstOrNull { e -> e.label == dto.tipo }
+                        ?: TipoCompra.REEMBOLSO_CONSERJE,
+                    concepto = dto.concepto,
+                    monto = dto.monto,
+                    fecha = Fechas.aFechaHoraVisible(dto.fecha),
+                    fotoProducto = fotoDe(dto.fotoProductoPath, dto.fecha),
+                    fotoBoleta = fotoDe(dto.fotoBoletaPath, dto.fecha),
+                    estado = EstadoCompra.entries.firstOrNull { e -> e.label == dto.estado }
+                        ?: EstadoCompra.POR_PAGAR,
+                    voucher = dto.voucher,
+                    numeroOperacion = dto.numeroOperacion,
+                    registradoPor = dto.registradoPorNombre,
+                    pagadoPor = dto.pagadoPorNombre,
+                    fechaPago = dto.fechaPago?.let { Fechas.aFechaHoraVisible(it) },
                 )
             },
             checklistPlantilla = plantilla.await()
@@ -351,6 +483,16 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         )
     }
 
+    /** Carga opcional de tablas nuevas: si aún no se ejecutó la migración, no rompe la app. */
+    private suspend fun <T> cargarSeguro(nombre: String, bloque: suspend () -> List<T>): List<T> = try {
+        bloque()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "No se pudo cargar la tabla $nombre (¿falta la migración?)", e)
+        emptyList()
+    }
+
     private suspend fun prepararFotos(fotos: List<IncidenciaFotoDto>): Map<Long, List<FotoIncidencia>> =
         coroutineScope {
             fotos.map { dto ->
@@ -383,6 +525,60 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         )
     }
 
+    /** Descarga (una sola vez) una foto de cualquiera de los módulos nuevos. */
+    private suspend fun fotoDe(storagePath: String?, ts: String? = null): FotoIncidencia? {
+        if (storagePath.isNullOrBlank()) return null
+        if (cacheFotos.containsKey(storagePath)) return cacheFotos[storagePath]
+
+        val nombreOriginal = storagePath.substringAfterLast('/').ifBlank { "foto.jpg" }
+        val nombreLocal = "${abs(storagePath.hashCode())}_${File(nombreOriginal).name}"
+        val archivo = PhotoManager.archivoDeFoto(appContext, nombreLocal)
+        if (!archivo.exists()) {
+            try {
+                val bytes = supabase.storage.from(BUCKET_FOTOS).downloadAuthenticated(storagePath)
+                PhotoManager.guardarBytes(appContext, bytes, nombreLocal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo descargar la foto $storagePath", e)
+                cacheFotos[storagePath] = null
+                return null
+            }
+        }
+
+        val foto = FotoIncidencia(
+            archivo = nombreLocal,
+            ts = ts?.let { Fechas.parseIso(it)?.toString() ?: it } ?: Fechas.ahoraIso(),
+            storagePath = storagePath,
+        )
+        cacheFotos[storagePath] = foto
+        return foto
+    }
+
+    private suspend fun subirFotoPara(
+        usuario: Usuario,
+        carpeta: String,
+        foto: FotoIncidencia,
+    ): String? {
+        val nombre = File(foto.archivo).name
+        if (nombre.isBlank()) return null
+        val archivo = PhotoManager.archivoDeFoto(appContext, nombre)
+        if (!archivo.exists()) {
+            Log.w(TAG, "No existe la foto local $nombre")
+            return null
+        }
+        val path = "${usuario.id}/$carpeta/${System.currentTimeMillis()}_$nombre"
+        return try {
+            supabase.storage.from(BUCKET_FOTOS).upload(path, archivo.readBytes())
+            path
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo subir la foto $path", e)
+            null
+        }
+    }
+
     private suspend fun recargarSilencioso() {
         try {
             cargarDatos()
@@ -393,9 +589,146 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
     }
 
+    /* ============ PADRÓN E INQUILINOS ============ */
+
+    override suspend fun guardarDepartamento(departamento: Departamento): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarPadron()) return false
+        val numero = departamento.numero.trim().ifBlank { return false }
+
+        return ejecutar("guardarDepartamento") {
+            supabase.postgrest.from("departamentos").upsert(
+                DepartamentoUpsert(
+                    numero = numero,
+                    propietario = departamento.propietario.ifBlank { "—" },
+                    ocupado = departamento.ocupado,
+                    correo = departamento.correo.trim(),
+                    telefono = departamento.telefono.trim(),
+                    whatsapp = departamento.whatsapp.trim(),
+                    estacionamientos = departamento.estacionamientos,
+                    numerosEstacionamiento = departamento.numerosEstacionamiento.trim(),
+                    mascotas = departamento.mascotas.trim(),
+                    contactoEmergencia = departamento.contactoEmergencia.trim(),
+                    infoAdicional = departamento.infoAdicional.trim(),
+                    recomendacionesConserjeria = departamento.recomendacionesConserjeria.trim(),
+                ),
+            ) { select() }.decodeSingle<DepartamentoDto>()
+            registrarEvento("Padrón", "Actualizó la ficha del Depto. $numero")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun crearInquilino(inquilino: Inquilino): Boolean {
+        val usuario = _sesion.value ?: return false
+        val depto = inquilino.depto.trim()
+        val permitido = when (usuario.rol) {
+            Rol.ADMIN, Rol.CONSERJE -> true
+            Rol.PROPIETARIO -> usuario.depto == depto
+            else -> false
+        }
+        if (!permitido) return false
+        if (inquilino.nombre.isBlank() || inquilino.email.isBlank()) return false
+        if (inquilino.fechaInicio.isBlank() || inquilino.fechaFin.isBlank()) return false
+        if (inquilino.fechaFin < inquilino.fechaInicio) return false
+
+        return ejecutar("crearInquilino") {
+            supabase.postgrest.rpc(
+                "crear_inquilino_temporal",
+                buildJsonObject {
+                    put("p_depto", depto)
+                    put("p_nombre", inquilino.nombre.trim())
+                    put("p_email", inquilino.email.trim().lowercase())
+                    put("p_password", inquilino.password.ifBlank { "inquilino123" })
+                    put("p_telefono", inquilino.telefono.trim())
+                    put("p_whatsapp", inquilino.whatsapp.trim())
+                    put("p_fecha_inicio", inquilino.fechaInicio.trim())
+                    put("p_fecha_fin", inquilino.fechaFin.trim())
+                    put("p_recomendaciones", inquilino.recomendaciones.trim())
+                },
+            )
+            registrarEvento(
+                "Inquilino",
+                "Registró inquilino temporal en Depto. $depto: ${inquilino.nombre} " +
+                    "(${inquilino.fechaInicio} → ${inquilino.fechaFin})",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun crearUsuario(
+        nombre: String,
+        email: String,
+        password: String,
+        rol: Rol,
+        depto: String?,
+    ): Boolean {
+        val actual = _sesion.value ?: return false
+        if (!actual.rol.puedeCrearUsuarios()) return false
+        if (actual.rol == Rol.CONSERJE && rol == Rol.ADMIN) return false
+        val nombreLimpio = nombre.trim().ifBlank { return false }
+        val correoLimpio = email.trim().lowercase()
+        if (!correoLimpio.contains("@")) return false
+        if (password.length < 6) return false
+        val deptoLimpio = depto?.trim()?.takeIf { it.isNotBlank() }
+
+        return ejecutar("crearUsuario") {
+            supabase.postgrest.rpc(
+                "crear_usuario_manual",
+                buildJsonObject {
+                    put("p_nombre", nombreLimpio)
+                    put("p_email", correoLimpio)
+                    put("p_password", password)
+                    put("p_rol", rol.label)
+                    if (deptoLimpio != null) put("p_depto", deptoLimpio)
+                },
+            )
+            registrarEvento("Usuario", "Creó cuenta manual (${rol.label}) para $correoLimpio")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    private fun tieneAccesoInquilino(usuario: Usuario): Boolean {
+        val registro = _data.value.inquilinos.firstOrNull {
+            it.usuarioId == usuario.id || it.email.equals(usuario.email, ignoreCase = true)
+        } ?: return false
+        return registro.activo && registro.vigente()
+    }
+
+    override suspend fun desactivarInquilino(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        val inquilino = _data.value.inquilinos.firstOrNull { it.id == id } ?: return false
+        val permitido = when (usuario.rol) {
+            Rol.ADMIN, Rol.CONSERJE -> true
+            Rol.PROPIETARIO -> usuario.depto == inquilino.depto
+            else -> false
+        }
+        if (!permitido) return false
+
+        return ejecutar("desactivarInquilino") {
+            supabase.postgrest.rpc(
+                "desactivar_inquilino",
+                buildJsonObject { put("p_id", id) },
+            )
+            registrarEvento(
+                "Inquilino",
+                "Desactivó el acceso del inquilino ${inquilino.nombre} (Depto. ${inquilino.depto})",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
     /* ============ PAQUETES ============ */
 
-    override suspend fun registrarPaquete(depto: String, remitente: String, descripcion: String): Boolean {
+    override suspend fun registrarPaquete(
+        depto: String,
+        remitente: String,
+        descripcion: String,
+        foto: FotoIncidencia?,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeGestionarPaquetes()) return false
         val deptoLimpio = depto.trim()
@@ -403,6 +736,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         if (deptoLimpio.isBlank() || remLimpio.isBlank()) return false
 
         return ejecutar("registrarPaquete") {
+            val path = foto?.let { subirFotoPara(usuario, "paquetes", it) }
             supabase.postgrest.from("paquetes").insert(
                 PaqueteInsert(
                     depto = deptoLimpio,
@@ -410,6 +744,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     descripcion = descripcion.trim(),
                     registradoPor = usuario.id,
                     registradoPorNombre = usuario.nombre,
+                    fotoStoragePath = path,
                 ),
             ) { select() }.decodeSingle<PaqueteDto>()
             registrarEvento("Paquete", "Registró paquete para Depto. $deptoLimpio ($remLimpio)")
@@ -440,9 +775,14 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
     }
 
-    /* ============ VISITAS ============ */
+    /* ============ CONTROL DE ACCESOS ============ */
 
-    override suspend fun registrarVisita(visitante: String, depto: String, motivo: String): Boolean {
+    override suspend fun registrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeRegistrarVisitas()) return false
         val nombre = visitante.trim()
@@ -455,11 +795,36 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     visitante = nombre,
                     depto = deptoLimpio,
                     motivo = motivo.trim(),
+                    tipo = tipo.label,
+                    estado = EstadoAcceso.EN_EDIFICIO.label,
+                    horaIngreso = Fechas.horaActualDb(),
                     registradoPor = usuario.id,
                     registradoPorNombre = usuario.nombre,
                 ),
             ) { select() }.decodeSingle<VisitaDto>()
-            registrarEvento("Visita", "Registró visita de $nombre al Depto. $deptoLimpio")
+            registrarEvento("Acceso", "Ingreso de $nombre (${tipo.label}) al Depto. $deptoLimpio")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun marcarSalida(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarVisitas()) return false
+        val visita = _data.value.visitas.firstOrNull { it.id == id } ?: return false
+        if (visita.estado == EstadoAcceso.RETIRADO) return true
+
+        return ejecutar("marcarSalida") {
+            supabase.postgrest.from("visitas").update(
+                {
+                    set("estado", EstadoAcceso.RETIRADO.label)
+                    set("hora_salida", Fechas.horaActualDb())
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<VisitaDto>()
+            registrarEvento("Acceso", "Salida de ${visita.visitante} del Depto. ${visita.depto}")
             recargarSilencioso()
             true
         }
@@ -467,15 +832,23 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
     /* ============ RESERVAS ============ */
 
-    override suspend fun solicitarReserva(area: String, depto: String, fecha: String, hora: String): Boolean {
+    override suspend fun solicitarReserva(
+        area: String,
+        depto: String,
+        fecha: String,
+        horaInicio: String,
+        horaFin: String,
+        solicitaLimpieza: Boolean,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
-        val deptoFinal = if (usuario.rol == Rol.PROPIETARIO) {
-            usuario.depto ?: return false
-        } else {
-            depto.trim().ifBlank { return false }
+        val deptoFinal = when (usuario.rol) {
+            Rol.PROPIETARIO, Rol.INQUILINO -> usuario.depto ?: return false
+            else -> depto.trim().ifBlank { return false }
         }
         val fechaDb = Fechas.fechaParaDb(fecha) ?: return false
-        val horaDb = Fechas.horaParaDb(hora) ?: return false
+        val horaInicioDb = Fechas.horaParaDb(horaInicio) ?: return false
+        val horaFinDb = Fechas.horaParaDb(horaFin) ?: return false
+        if (horaFinDb <= horaInicioDb) return false
         val areaLimpia = area.trim().ifBlank { return false }
 
         return ejecutar("solicitarReserva") {
@@ -484,14 +857,18 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     area = areaLimpia,
                     depto = deptoFinal,
                     fecha = fechaDb,
-                    hora = horaDb,
+                    hora = horaInicioDb,
+                    horaFin = horaFinDb,
+                    solicitaLimpieza = solicitaLimpieza,
                     solicitadoPor = usuario.id,
                     solicitadoPorNombre = usuario.nombre,
                 ),
             ) { select() }.decodeSingle<ReservaDto>()
             registrarEvento(
                 "Reserva",
-                "Solicitó reserva: $areaLimpia · Depto. $deptoFinal · $fechaDb ${Fechas.horaVisible(horaDb)}",
+                "Solicitó reserva: $areaLimpia · Depto. $deptoFinal · $fechaDb " +
+                    "${Fechas.horaVisible(horaInicioDb)}–${Fechas.horaVisible(horaFinDb)}" +
+                    if (solicitaLimpieza) " · pidió limpieza" else "",
             )
             recargarSilencioso()
             true
@@ -515,6 +892,52 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             registrarEvento(
                 "Reserva",
                 "${reserva.estado.label} → ${estado.label}: ${reserva.area} · Depto. ${reserva.depto}",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun registrarEntregaReserva(
+        id: Long,
+        estadoEntrega: EstadoEntrega,
+        fotos: List<FotoIncidencia>,
+        observaciones: String,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarEntregaReserva()) return false
+        val reserva = _data.value.reservas.firstOrNull { it.id == id } ?: return false
+        if (reserva.estado != EstadoReserva.CONFIRMADA) return false
+
+        return ejecutar("registrarEntregaReserva") {
+            var subidas = 0
+            for (foto in fotos) {
+                val path = subirFotoPara(usuario, "reservas/$id", foto) ?: continue
+                supabase.postgrest.from("reserva_fotos").insert(
+                    ReservaFotoInsert(
+                        reservaId = id,
+                        storagePath = path,
+                        ts = Fechas.parseIso(foto.ts)?.toString() ?: foto.ts,
+                    ),
+                )
+                subidas++
+            }
+
+            supabase.postgrest.from("reservas").update(
+                {
+                    set("estado_entrega", estadoEntrega.label)
+                    set("observaciones_entrega", observaciones.trim())
+                    set("entrega_reportada_por_nombre", usuario.nombre)
+                    set("entrega_el", Fechas.ahoraIso())
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<ReservaDto>()
+            registrarEvento(
+                "Reserva",
+                "Reportó entrega de ${reserva.area} (Depto. ${reserva.depto}): " +
+                    "${estadoEntrega.label} · $subidas foto(s)",
             )
             recargarSilencioso()
             true
@@ -702,6 +1125,336 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             true
         }
     }
+
+    /* ============ MEDIDORES ============ */
+
+    override suspend fun guardarMedidor(medidor: Medidor): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarMedidores()) return false
+        if (medidor.periodo.isBlank()) return false
+        if (medidor.tipo == TipoMedidor.AGUA_DEPTO && medidor.depto.isNullOrBlank()) return false
+
+        val anterior = medidor.lecturaAnterior ?: _data.value.medidores
+            .filter { it.id != medidor.id && it.tipo == medidor.tipo && it.depto == medidor.depto }
+            .maxByOrNull { it.id }
+            ?.lecturaActual
+
+        return ejecutar("guardarMedidor") {
+            val path = medidor.foto?.let { subirFotoPara(usuario, "medidores", it) }
+            if (medidor.id == 0L) {
+                supabase.postgrest.from("medidores").insert(
+                    MedidorInsert(
+                        periodo = medidor.periodo.trim(),
+                        tipo = medidor.tipo.label,
+                        depto = medidor.depto?.takeIf { it.isNotBlank() },
+                        lecturaAnterior = anterior,
+                        lecturaActual = medidor.lecturaActual,
+                        fotoStoragePath = path,
+                        costo = medidor.costo,
+                        notas = medidor.notas.trim(),
+                        publicado = medidor.publicado,
+                        registradoPor = usuario.id,
+                        registradoPorNombre = usuario.nombre,
+                    ),
+                ) { select() }.decodeSingle<MedidorDto>()
+            } else {
+                supabase.postgrest.from("medidores").update(
+                    {
+                        set("periodo", medidor.periodo.trim())
+                        set("tipo", medidor.tipo.label)
+                        set("depto", medidor.depto)
+                        set("lectura_anterior", anterior)
+                        set("lectura_actual", medidor.lecturaActual)
+                        if (path != null) set("foto_storage_path", path)
+                        set("notas", medidor.notas.trim())
+                    },
+                ) {
+                    select()
+                    filter { eq("id", medidor.id) }
+                }.decodeSingle<MedidorDto>()
+            }
+            registrarEvento(
+                "Medidor",
+                "Registró lectura ${medidor.tipo.label} ${medidor.depto ?: "general"} · ${medidor.periodo}: " +
+                    "${medidor.lecturaActual}",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun publicarMedidor(
+        id: Long,
+        costo: Double?,
+        notas: String,
+        generarCargo: Boolean,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedePublicarMedidores()) return false
+        val medidor = _data.value.medidores.firstOrNull { it.id == id } ?: return false
+        val costoFinal = costo?.takeIf { it > 0.0 }
+
+        return ejecutar("publicarMedidor") {
+            supabase.postgrest.from("medidores").update(
+                {
+                    set("costo", costoFinal)
+                    set("notas", notas.trim())
+                    set("publicado", true)
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<MedidorDto>()
+
+            if (generarCargo && costoFinal != null && !medidor.depto.isNullOrBlank()) {
+                crearGasto(
+                    concepto = "${medidor.tipo.label} ${medidor.periodo}",
+                    categoria = if (medidor.tipo == TipoMedidor.LUZ_GENERAL) "Consumo de luz" else "Consumo de agua",
+                    monto = costoFinal,
+                    depto = medidor.depto,
+                )
+            }
+            registrarEvento(
+                "Medidor",
+                "Publicó ${medidor.tipo.label} ${medidor.depto ?: "general"} ${medidor.periodo}" +
+                    (costoFinal?.let { " · S/ ${formatearMonto(it)}" } ?: ""),
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ DIRECTORIO Y SERVICIOS ============ */
+
+    override suspend fun guardarDirectorio(item: Directorio): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarDirectorio()) return false
+        if (item.nombre.isBlank() || item.categoria.isBlank()) return false
+
+        return ejecutar("guardarDirectorio") {
+            if (item.id == 0L) {
+                supabase.postgrest.from("directorio").insert(
+                    DirectorioInsert(
+                        nombre = item.nombre.trim(),
+                        categoria = item.categoria.trim(),
+                        telefono = item.telefono.trim(),
+                        whatsapp = item.whatsapp.trim(),
+                        direccion = item.direccion.trim(),
+                        notas = item.notas.trim(),
+                        tipo = item.tipo.label,
+                        activo = item.activo,
+                    ),
+                ) { select() }.decodeSingle<DirectorioDto>()
+            } else {
+                supabase.postgrest.from("directorio").update(
+                    {
+                        set("nombre", item.nombre.trim())
+                        set("categoria", item.categoria.trim())
+                        set("telefono", item.telefono.trim())
+                        set("whatsapp", item.whatsapp.trim())
+                        set("direccion", item.direccion.trim())
+                        set("notas", item.notas.trim())
+                        set("tipo", item.tipo.label)
+                        set("activo", item.activo)
+                    },
+                ) {
+                    select()
+                    filter { eq("id", item.id) }
+                }.decodeSingle<DirectorioDto>()
+            }
+            registrarEvento("Directorio", "Guardó contacto: ${item.nombre} (${item.tipo.label})")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun eliminarDirectorio(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarDirectorio()) return false
+        val item = _data.value.directorio.firstOrNull { it.id == id } ?: return false
+
+        return ejecutar("eliminarDirectorio") {
+            supabase.postgrest.from("directorio").delete { filter { eq("id", id) } }
+            registrarEvento("Directorio", "Eliminó contacto: ${item.nombre}")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun solicitarServicio(servicioId: Long, depto: String, detalle: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeSolicitarServicios()) return false
+        val servicio = _data.value.directorio.firstOrNull { it.id == servicioId } ?: return false
+        val deptoFinal = if (usuario.rol.veTodoElEdificio()) {
+            depto.trim().ifBlank { usuario.depto ?: return false }
+        } else {
+            usuario.depto ?: return false
+        }
+        if (detalle.isBlank()) return false
+
+        return ejecutar("solicitarServicio") {
+            supabase.postgrest.from("solicitudes_servicio").insert(
+                SolicitudServicioInsert(
+                    servicioId = servicio.id,
+                    servicioNombre = servicio.nombre,
+                    depto = deptoFinal,
+                    detalle = detalle.trim(),
+                ),
+            ) { select() }.decodeSingle<SolicitudServicioDto>()
+            registrarEvento("Servicio", "Solicitó ${servicio.nombre} para Depto. $deptoFinal")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun cambiarEstadoSolicitud(id: Long, estado: EstadoSolicitud): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarDirectorio()) return false
+        val solicitud = _data.value.solicitudesServicio.firstOrNull { it.id == id } ?: return false
+
+        return ejecutar("cambiarEstadoSolicitud") {
+            supabase.postgrest.from("solicitudes_servicio").update(
+                {
+                    set("estado", estado.label)
+                    set("actualizado", Fechas.ahoraIso())
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<SolicitudServicioDto>()
+            registrarEvento("Servicio", "Solicitud #$id (${solicitud.servicioNombre}) → ${estado.label}")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ INVENTARIO ============ */
+
+    override suspend fun guardarInventario(item: InventarioItem): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarInventario()) return false
+        if (item.nombre.isBlank()) return false
+
+        return ejecutar("guardarInventario") {
+            val path = item.foto?.let { subirFotoPara(usuario, "inventario", it) }
+            if (item.id == 0L) {
+                supabase.postgrest.from("inventario").insert(
+                    InventarioInsert(
+                        nombre = item.nombre.trim(),
+                        categoria = item.categoria.label,
+                        cantidad = item.cantidad,
+                        estadoFisico = item.estadoFisico.label,
+                        estadoReposicion = item.estadoReposicion.label,
+                        fotoStoragePath = path,
+                        notas = item.notas.trim(),
+                    ),
+                ) { select() }.decodeSingle<InventarioDto>()
+            } else {
+                supabase.postgrest.from("inventario").update(
+                    {
+                        set("nombre", item.nombre.trim())
+                        set("categoria", item.categoria.label)
+                        set("cantidad", item.cantidad)
+                        set("estado_fisico", item.estadoFisico.label)
+                        set("estado_reposicion", item.estadoReposicion.label)
+                        if (path != null) set("foto_storage_path", path)
+                        set("notas", item.notas.trim())
+                    },
+                ) {
+                    select()
+                    filter { eq("id", item.id) }
+                }.decodeSingle<InventarioDto>()
+            }
+            registrarEvento("Inventario", "Guardó ítem: ${item.nombre} (${item.categoria.label})")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun eliminarInventario(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarInventario()) return false
+        val item = _data.value.inventario.firstOrNull { it.id == id } ?: return false
+
+        return ejecutar("eliminarInventario") {
+            supabase.postgrest.from("inventario").delete { filter { eq("id", id) } }
+            registrarEvento("Inventario", "Eliminó ítem: ${item.nombre}")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ COMPRAS Y REEMBOLSOS ============ */
+
+    override suspend fun registrarCompra(compra: Compra): Boolean {
+        val usuario = _sesion.value ?: return false
+        val esAdmin = usuario.rol.puedeGestionarCompras()
+        val esReembolso = usuario.rol.puedeRegistrarReembolso()
+        if (!esAdmin && !esReembolso) return false
+        if (compra.concepto.isBlank() || compra.monto <= 0.0) return false
+        if (esReembolso && !esAdmin && compra.tipo != TipoCompra.REEMBOLSO_CONSERJE) return false
+
+        return ejecutar("registrarCompra") {
+            val producto = compra.fotoProducto?.let { subirFotoPara(usuario, "compras/producto", it) }
+            val boleta = compra.fotoBoleta?.let { subirFotoPara(usuario, "compras/boleta", it) }
+            supabase.postgrest.from("compras").insert(
+                CompraInsert(
+                    tipo = compra.tipo.label,
+                    concepto = compra.concepto.trim(),
+                    monto = compra.monto,
+                    fotoProductoPath = producto,
+                    fotoBoletaPath = boleta,
+                    estado = if (compra.tipo == TipoCompra.COMPRA_ADMIN) EstadoCompra.PAGADO.label else EstadoCompra.POR_PAGAR.label,
+                    registradoPor = usuario.id,
+                    registradoPorNombre = usuario.nombre,
+                ),
+            ) { select() }.decodeSingle<CompraDto>()
+            registrarEvento(
+                "Compra",
+                "Registró ${compra.tipo.label}: ${compra.concepto.trim()} · S/ ${formatearMonto(compra.monto)}",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun actualizarPagoCompra(
+        id: Long,
+        voucher: String,
+        numeroOperacion: String,
+        pagado: Boolean,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        val compra = _data.value.compras.firstOrNull { it.id == id } ?: return false
+        val permitido = usuario.rol.puedeGestionarCompras() ||
+            (usuario.rol == Rol.CONSERJE && compra.tipo == TipoCompra.REEMBOLSO_CONSERJE)
+        if (!permitido) return false
+
+        return ejecutar("actualizarPagoCompra") {
+            supabase.postgrest.from("compras").update(
+                {
+                    set("voucher", voucher.trim())
+                    set("numero_operacion", numeroOperacion.trim())
+                    if (pagado) {
+                        set("estado", EstadoCompra.PAGADO.label)
+                        set("pagado_por_nombre", usuario.nombre)
+                        set("fecha_pago", Fechas.ahoraIso())
+                    }
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<CompraDto>()
+            registrarEvento(
+                "Compra",
+                "Actualizó ${compra.tipo.label} #$id" + if (pagado) " → Pagado" else " (datos de pago)",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ PURGA DE FOTOS ============ */
 
     override suspend fun purgarFotosAhora(): Int {
         if (_sesion.value?.rol != Rol.ADMIN) return 0
@@ -951,13 +1704,45 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         depto = depto,
     )
 
+    private fun DepartamentoDto.aDepartamento(): Departamento = Departamento(
+        numero = numero,
+        propietario = propietario,
+        ocupado = ocupado,
+        correo = correo,
+        telefono = telefono,
+        whatsapp = whatsapp,
+        estacionamientos = estacionamientos,
+        numerosEstacionamiento = numerosEstacionamiento,
+        mascotas = mascotas,
+        contactoEmergencia = contactoEmergencia,
+        infoAdicional = infoAdicional,
+        recomendacionesConserjeria = recomendacionesConserjeria,
+    )
+
+    private fun InquilinoDto.aInquilino(): Inquilino = Inquilino(
+        id = id,
+        depto = depto,
+        nombre = nombre,
+        email = email,
+        telefono = telefono,
+        whatsapp = whatsapp,
+        fechaInicio = fechaInicio.take(10),
+        fechaFin = fechaFin.take(10),
+        recomendaciones = recomendaciones,
+        activo = activo,
+        usuarioId = usuarioId,
+    )
+
     private fun mensajeErrorLogin(error: Exception): String {
         val mensaje = error.message.orEmpty()
         return when {
             mensaje.contains("Invalid login credentials", ignoreCase = true) ->
                 "Correo o contraseña incorrectos."
             mensaje.contains("Email not confirmed", ignoreCase = true) ->
-                "El correo aún no está confirmado. Confírmalo en Supabase Auth."
+                "El correo aún no está confirmado. Revisa tu bandeja y luego inicia sesión."
+            mensaje.contains("already registered", ignoreCase = true) ||
+                mensaje.contains("already been registered", ignoreCase = true) ->
+                "Ya existe una cuenta con ese correo. Inicia sesión."
             mensaje.contains("Unable to resolve host", ignoreCase = true) ||
                 mensaje.contains("Failed to connect", ignoreCase = true) ||
                 mensaje.contains("timeout", ignoreCase = true) ->
@@ -966,7 +1751,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 mensaje.contains("permission denied", ignoreCase = true) ||
                 mensaje.contains("relation", ignoreCase = true) ->
                 "No se pudo leer el esquema condominio. Revisa la migración y que el esquema esté expuesto en Supabase."
-            else -> "No se pudo iniciar sesión. Inténtalo de nuevo."
+            else -> "No se pudo completar la operación. Inténtalo de nuevo."
         }
     }
 

@@ -16,8 +16,19 @@ import pe.condominio.app.data.backend.CondominioBackend
 import pe.condominio.app.data.backend.LocalCondominioBackend
 import pe.condominio.app.data.backend.SupabaseCondominioBackend
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.ConserjePrivadoData
+import pe.condominio.app.data.model.Departamento
+import pe.condominio.app.data.repository.RutinasRepository
+import pe.condominio.app.data.model.Directorio
+import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoReserva
+import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.FotoIncidencia
+import pe.condominio.app.data.model.Inquilino
+import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.remote.SupabaseConfig
@@ -42,6 +53,10 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
     val data: StateFlow<AppData> = backend.data
     val sesion: StateFlow<Usuario?> = backend.sesion
     val cargando: StateFlow<Boolean> = backend.cargando
+
+    /** Módulo privado del conserje: archivo local, nunca se sincroniza. */
+    private val rutinasRepo = RutinasRepository(application)
+    val privado: StateFlow<ConserjePrivadoData> = rutinasRepo.data
 
     private val _loginCargando = MutableStateFlow(false)
     val loginCargando: StateFlow<Boolean> = _loginCargando.asStateFlow()
@@ -86,6 +101,29 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun registrarPropietario(nombre: String, email: String, password: String) {
+        if (_loginCargando.value) return
+        viewModelScope.launch {
+            _loginCargando.value = true
+            _loginError.value = null
+            try {
+                val error = withContext(Dispatchers.IO) {
+                    try {
+                        backend.registrarPropietario(nombre, email, password)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Autoregistro falló", e)
+                        "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo."
+                    }
+                }
+                _loginError.value = error
+            } finally {
+                _loginCargando.value = false
+            }
+        }
+    }
+
     fun limpiarErrorLogin() {
         _loginError.value = null
     }
@@ -102,30 +140,91 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /* ============ PADRÓN E INQUILINOS ============ */
+
+    fun guardarDepartamento(departamento: Departamento, onResult: (Boolean) -> Unit = {}) =
+        ejecutarBooleano("guardarDepartamento", onResult) {
+            backend.guardarDepartamento(departamento)
+        }
+
+    fun crearInquilino(inquilino: Inquilino, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("crearInquilino", onResult) {
+            backend.crearInquilino(inquilino)
+        }
+
+    fun desactivarInquilino(id: Long, onResult: (Boolean) -> Unit = {}) =
+        ejecutarBooleano("desactivarInquilino", onResult) {
+            backend.desactivarInquilino(id)
+        }
+
+    fun crearUsuario(
+        nombre: String,
+        email: String,
+        password: String,
+        rol: pe.condominio.app.data.model.Rol,
+        depto: String?,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("crearUsuario", onResult) {
+        backend.crearUsuario(nombre, email, password, rol, depto)
+    }
+
+    /* ============ RUTINAS PRIVADAS DEL CONSERJE (solo local) ============ */
+
+    private fun esConserje(): Boolean = backend.sesion.value?.rol == pe.condominio.app.data.model.Rol.CONSERJE
+
+    fun agregarTareaRutina(nombre: String, onResult: (Boolean) -> Unit = {}) {
+        if (!esConserje()) {
+            onResult(false)
+            return
+        }
+        onResult(rutinasRepo.agregarTarea(nombre))
+    }
+
+    fun iniciarTareaRutina(id: Long) {
+        if (esConserje()) rutinasRepo.iniciarTarea(id)
+    }
+
+    fun pausarTareaRutina(id: Long) {
+        if (esConserje()) rutinasRepo.pausarTarea(id)
+    }
+
+    fun eliminarTareaRutina(id: Long) {
+        if (esConserje()) rutinasRepo.eliminarTarea(id)
+    }
+
+    fun limpiarHistorialRutinas() {
+        if (esConserje()) rutinasRepo.limpiarHistorial()
+    }
+
     /* ============ PAQUETES ============ */
 
     fun registrarPaquete(
         depto: String,
         remitente: String,
         descripcion: String,
+        foto: FotoIncidencia?,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("registrarPaquete", onResult) {
-        backend.registrarPaquete(depto, remitente, descripcion)
+        backend.registrarPaquete(depto, remitente, descripcion, foto)
     }
 
     fun entregarPaquete(id: Long, onResult: (Boolean) -> Unit) =
         ejecutarBooleano("entregarPaquete", onResult) { backend.entregarPaquete(id) }
 
-    /* ============ VISITAS ============ */
+    /* ============ ACCESOS ============ */
 
     fun registrarVisita(
         visitante: String,
         depto: String,
         motivo: String,
+        tipo: TipoAcceso,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("registrarVisita", onResult) {
-        backend.registrarVisita(visitante, depto, motivo)
+        backend.registrarVisita(visitante, depto, motivo, tipo)
     }
+
+    fun marcarSalida(id: Long, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("marcarSalida", onResult) { backend.marcarSalida(id) }
 
     /* ============ RESERVAS ============ */
 
@@ -133,10 +232,12 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         area: String,
         depto: String,
         fecha: String,
-        hora: String,
+        horaInicio: String,
+        horaFin: String,
+        solicitaLimpieza: Boolean,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("solicitarReserva", onResult) {
-        backend.solicitarReserva(area, depto, fecha, hora)
+        backend.solicitarReserva(area, depto, fecha, horaInicio, horaFin, solicitaLimpieza)
     }
 
     fun cambiarEstadoReserva(
@@ -145,6 +246,79 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("cambiarEstadoReserva", onResult) {
         backend.cambiarEstadoReserva(id, estado)
+    }
+
+    fun registrarEntregaReserva(
+        id: Long,
+        estadoEntrega: EstadoEntrega,
+        fotos: List<FotoIncidencia>,
+        observaciones: String,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("registrarEntregaReserva", onResult) {
+        backend.registrarEntregaReserva(id, estadoEntrega, fotos, observaciones)
+    }
+
+    /* ============ MEDIDORES ============ */
+
+    fun guardarMedidor(medidor: Medidor, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("guardarMedidor", onResult) { backend.guardarMedidor(medidor) }
+
+    fun publicarMedidor(
+        id: Long,
+        costo: Double?,
+        notas: String,
+        generarCargo: Boolean,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("publicarMedidor", onResult) {
+        backend.publicarMedidor(id, costo, notas, generarCargo)
+    }
+
+    /* ============ DIRECTORIO Y SERVICIOS ============ */
+
+    fun guardarDirectorio(item: Directorio, onResult: (Boolean) -> Unit = {}) =
+        ejecutarBooleano("guardarDirectorio", onResult) { backend.guardarDirectorio(item) }
+
+    fun eliminarDirectorio(id: Long, onResult: (Boolean) -> Unit = {}) =
+        ejecutarBooleano("eliminarDirectorio", onResult) { backend.eliminarDirectorio(id) }
+
+    fun solicitarServicio(
+        servicioId: Long,
+        depto: String,
+        detalle: String,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("solicitarServicio", onResult) {
+        backend.solicitarServicio(servicioId, depto, detalle)
+    }
+
+    fun cambiarEstadoSolicitud(
+        id: Long,
+        estado: EstadoSolicitud,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("cambiarEstadoSolicitud", onResult) {
+        backend.cambiarEstadoSolicitud(id, estado)
+    }
+
+    /* ============ INVENTARIO ============ */
+
+    fun guardarInventario(item: InventarioItem, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("guardarInventario", onResult) { backend.guardarInventario(item) }
+
+    fun eliminarInventario(id: Long, onResult: (Boolean) -> Unit = {}) =
+        ejecutarBooleano("eliminarInventario", onResult) { backend.eliminarInventario(id) }
+
+    /* ============ COMPRAS Y REEMBOLSOS ============ */
+
+    fun registrarCompra(compra: Compra, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("registrarCompra", onResult) { backend.registrarCompra(compra) }
+
+    fun actualizarPagoCompra(
+        id: Long,
+        voucher: String,
+        numeroOperacion: String,
+        pagado: Boolean,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("actualizarPagoCompra", onResult) {
+        backend.actualizarPagoCompra(id, voucher, numeroOperacion, pagado)
     }
 
     /* ============ GASTOS ============ */

@@ -19,6 +19,30 @@ data class DepartamentoDto(
     val numero: String,
     val propietario: String = "—",
     val ocupado: Boolean = false,
+    val correo: String = "",
+    val telefono: String = "",
+    val whatsapp: String = "",
+    val estacionamientos: Int = 0,
+    @SerialName("numeros_estacionamiento") val numerosEstacionamiento: String = "",
+    val mascotas: String = "",
+    @SerialName("contacto_emergencia") val contactoEmergencia: String = "",
+    @SerialName("info_adicional") val infoAdicional: String = "",
+    @SerialName("recomendaciones_conserjeria") val recomendacionesConserjeria: String = "",
+)
+
+@Serializable
+data class InquilinoDto(
+    val id: Long,
+    val depto: String,
+    val nombre: String,
+    val email: String,
+    val telefono: String = "",
+    val whatsapp: String = "",
+    @SerialName("fecha_inicio") val fechaInicio: String,
+    @SerialName("fecha_fin") val fechaFin: String,
+    val recomendaciones: String = "",
+    val activo: Boolean = true,
+    @SerialName("usuario_id") val usuarioId: String? = null,
 )
 
 @Serializable
@@ -30,6 +54,7 @@ data class PaqueteDto(
     val fecha: String,
     val estado: String = "Recibido",
     @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
 )
 
 @Serializable
@@ -39,7 +64,11 @@ data class VisitaDto(
     val depto: String,
     val motivo: String = "",
     val fecha: String,
-    val estado: String = "Registrada",
+    val tipo: String = "Visita residente",
+    val estado: String = "En edificio",
+    @SerialName("hora_ingreso") val horaIngreso: String? = null,
+    @SerialName("hora_salida") val horaSalida: String? = null,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
 )
 
 @Serializable
@@ -49,7 +78,21 @@ data class ReservaDto(
     val depto: String,
     val fecha: String,
     val hora: String,
+    @SerialName("hora_fin") val horaFin: String? = null,
     val estado: String = "Pendiente",
+    @SerialName("solicita_limpieza") val solicitaLimpieza: Boolean = false,
+    @SerialName("estado_entrega") val estadoEntrega: String? = null,
+    @SerialName("observaciones_entrega") val observacionesEntrega: String = "",
+    @SerialName("entrega_reportada_por_nombre") val entregaReportadaPorNombre: String? = null,
+    @SerialName("entrega_el") val entregaEl: String? = null,
+)
+
+@Serializable
+data class ReservaFotoDto(
+    val id: String,
+    @SerialName("reserva_id") val reservaId: Long,
+    @SerialName("storage_path") val storagePath: String,
+    val ts: String,
 )
 
 @Serializable
@@ -88,6 +131,76 @@ data class IncidenciaFotoDto(
     @SerialName("storage_path") val storagePath: String,
     val ts: String,
     @SerialName("subido_por_nombre") val subidoPorNombre: String = "",
+)
+
+@Serializable
+data class MedidorDto(
+    val id: Long,
+    val periodo: String,
+    val tipo: String,
+    val depto: String? = null,
+    @SerialName("lectura_anterior") val lecturaAnterior: Double? = null,
+    @SerialName("lectura_actual") val lecturaActual: Double,
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val costo: Double? = null,
+    val notas: String = "",
+    val publicado: Boolean = false,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
+    val fecha: String,
+)
+
+@Serializable
+data class DirectorioDto(
+    val id: Long,
+    val nombre: String,
+    val categoria: String,
+    val telefono: String = "",
+    val whatsapp: String = "",
+    val direccion: String = "",
+    val notas: String = "",
+    val tipo: String = "Local / delivery",
+    val activo: Boolean = true,
+)
+
+@Serializable
+data class SolicitudServicioDto(
+    val id: Long,
+    @SerialName("servicio_id") val servicioId: Long,
+    @SerialName("servicio_nombre") val servicioNombre: String,
+    val depto: String,
+    val detalle: String,
+    val estado: String = "Pendiente de contacto",
+    val fecha: String,
+    val actualizado: String,
+)
+
+@Serializable
+data class InventarioDto(
+    val id: Long,
+    val nombre: String,
+    val categoria: String,
+    val cantidad: Int = 0,
+    @SerialName("estado_fisico") val estadoFisico: String = "Bueno",
+    @SerialName("estado_reposicion") val estadoReposicion: String = "Disponible",
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val notas: String = "",
+)
+
+@Serializable
+data class CompraDto(
+    val id: Long,
+    val tipo: String,
+    val concepto: String,
+    val monto: Double,
+    val fecha: String,
+    @SerialName("foto_producto_path") val fotoProductoPath: String? = null,
+    @SerialName("foto_boleta_path") val fotoBoletaPath: String? = null,
+    val estado: String = "Por pagar",
+    val voucher: String = "",
+    @SerialName("numero_operacion") val numeroOperacion: String = "",
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
+    @SerialName("pagado_por_nombre") val pagadoPorNombre: String? = null,
+    @SerialName("fecha_pago") val fechaPago: String? = null,
 )
 
 @Serializable
@@ -132,7 +245,37 @@ data class EventoDto(
 )
 
 /* ============ INSERCIONES ============ */
-/* Los campos con valor por defecto se omiten si coinciden con el default de Postgres. */
+/* encodeDefaults = false: los campos omitidos usan el default de Postgres. */
+
+@Serializable
+data class DepartamentoUpsert(
+    val numero: String,
+    val propietario: String,
+    val ocupado: Boolean? = null,
+    val correo: String,
+    val telefono: String,
+    val whatsapp: String,
+    val estacionamientos: Int? = null,
+    @SerialName("numeros_estacionamiento") val numerosEstacionamiento: String,
+    val mascotas: String,
+    @SerialName("contacto_emergencia") val contactoEmergencia: String,
+    @SerialName("info_adicional") val infoAdicional: String,
+    @SerialName("recomendaciones_conserjeria") val recomendacionesConserjeria: String,
+)
+
+@Serializable
+data class InquilinoInsert(
+    val depto: String,
+    val nombre: String,
+    val email: String,
+    val telefono: String = "",
+    val whatsapp: String = "",
+    @SerialName("fecha_inicio") val fechaInicio: String,
+    @SerialName("fecha_fin") val fechaFin: String,
+    val recomendaciones: String = "",
+    val activo: Boolean? = null,
+    @SerialName("usuario_id") val usuarioId: String? = null,
+)
 
 @Serializable
 data class PaqueteInsert(
@@ -142,6 +285,7 @@ data class PaqueteInsert(
     val estado: String = "Recibido",
     @SerialName("registrado_por") val registradoPor: String,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String,
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
 )
 
 @Serializable
@@ -149,7 +293,9 @@ data class VisitaInsert(
     val visitante: String,
     val depto: String,
     val motivo: String = "",
-    val estado: String = "Registrada",
+    val tipo: String,
+    val estado: String,
+    @SerialName("hora_ingreso") val horaIngreso: String,
     @SerialName("registrado_por") val registradoPor: String,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String,
 )
@@ -160,9 +306,18 @@ data class ReservaInsert(
     val depto: String,
     val fecha: String,
     val hora: String,
+    @SerialName("hora_fin") val horaFin: String,
     val estado: String = "Pendiente",
+    @SerialName("solicita_limpieza") val solicitaLimpieza: Boolean? = null,
     @SerialName("solicitado_por") val solicitadoPor: String,
     @SerialName("solicitado_por_nombre") val solicitadoPorNombre: String,
+)
+
+@Serializable
+data class ReservaFotoInsert(
+    @SerialName("reserva_id") val reservaId: Long,
+    @SerialName("storage_path") val storagePath: String,
+    val ts: String? = null,
 )
 
 @Serializable
@@ -200,6 +355,65 @@ data class IncidenciaFotoInsert(
     val ts: String? = null,
     @SerialName("subido_por") val subidoPor: String,
     @SerialName("subido_por_nombre") val subidoPorNombre: String,
+)
+
+@Serializable
+data class MedidorInsert(
+    val periodo: String,
+    val tipo: String,
+    val depto: String? = null,
+    @SerialName("lectura_anterior") val lecturaAnterior: Double? = null,
+    @SerialName("lectura_actual") val lecturaActual: Double,
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val costo: Double? = null,
+    val notas: String = "",
+    val publicado: Boolean? = null,
+    @SerialName("registrado_por") val registradoPor: String,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String,
+)
+
+@Serializable
+data class DirectorioInsert(
+    val nombre: String,
+    val categoria: String,
+    val telefono: String = "",
+    val whatsapp: String = "",
+    val direccion: String = "",
+    val notas: String = "",
+    val tipo: String,
+    val activo: Boolean? = null,
+)
+
+@Serializable
+data class SolicitudServicioInsert(
+    @SerialName("servicio_id") val servicioId: Long,
+    @SerialName("servicio_nombre") val servicioNombre: String,
+    val depto: String,
+    val detalle: String,
+    val estado: String = "Pendiente de contacto",
+)
+
+@Serializable
+data class InventarioInsert(
+    val nombre: String,
+    val categoria: String,
+    val cantidad: Int? = null,
+    @SerialName("estado_fisico") val estadoFisico: String,
+    @SerialName("estado_reposicion") val estadoReposicion: String,
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val notas: String = "",
+)
+
+@Serializable
+data class CompraInsert(
+    val tipo: String,
+    val concepto: String,
+    val monto: Double,
+    @SerialName("foto_producto_path") val fotoProductoPath: String? = null,
+    @SerialName("foto_boleta_path") val fotoBoletaPath: String? = null,
+    val estado: String,
+    @SerialName("registrado_por") val registradoPor: String,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String,
 )
 
 @Serializable

@@ -6,8 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.condominio.app.data.local.SeedData
 import pe.condominio.app.data.model.FotoIncidencia
+import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.Rol
+import pe.condominio.app.data.model.TipoCompra
+import pe.condominio.app.data.model.TipoMedidor
+import pe.condominio.app.data.model.Usuario
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 class ReglasTest {
@@ -38,9 +43,14 @@ class ReglasTest {
         assertTrue(conserje.rol.puedeVerChecklist())
         assertTrue(conserje.rol.puedeGestionarPaquetes())
         assertTrue(conserje.rol.puedeRegistrarVisitas())
-        assertTrue(conserje.rol.puedeConfirmarReservas())
+        assertFalse(conserje.rol.puedeConfirmarReservas())
+        assertTrue(conserje.rol.puedeRegistrarEntregaReserva())
         assertFalse(conserje.rol.puedeVerBitacora())
         assertFalse(conserje.rol.puedeGestionarUsuarios())
+        assertTrue(conserje.rol.puedeCrearUsuarios())
+        assertFalse(conserje.rol.puedeGestionarCompras())
+        assertTrue(conserje.rol.puedeRegistrarReembolso())
+        assertTrue(conserje.rol.puedeGestionarInventario())
         assertFalse(conserje.rol.puedeResolverIncidencias())
         assertFalse(conserje.rol.puedeGestionarGastos())
 
@@ -50,6 +60,13 @@ class ReglasTest {
         assertFalse(propietario101.rol.puedeConfirmarReservas())
         assertFalse(propietario101.rol.puedeVerBitacora())
         assertFalse(propietario101.rol.puedeGestionarUsuarios())
+        assertFalse(propietario101.rol.puedeGestionarInventario())
+        assertFalse(propietario101.rol.puedeRegistrarMedidores())
+        assertTrue(propietario101.rol.puedeVerMedidores())
+        assertTrue(admin.rol.puedeConfirmarReservas())
+        assertFalse(Rol.INQUILINO.puedeVerCuotas())
+        assertFalse(Rol.INQUILINO.puedeVerMedidores())
+        assertTrue(Rol.INQUILINO.puedeSolicitarServicios())
     }
 
     @Test
@@ -89,6 +106,58 @@ class ReglasTest {
 
         assertTrue(fotoVencida(vieja, "2026-12-01", ahora))
         assertFalse(fotoVencida(reciente, "2026-12-01", ahora))
+    }
+
+    @Test
+    fun `inquilino vigente respeta fechas y estado activo`() {
+        val hoy = LocalDate.of(2026, 12, 16)
+        val base = Inquilino(
+            id = 1L,
+            depto = "101",
+            nombre = "Prueba",
+            email = "prueba@edificio.pe",
+            fechaInicio = "2026-12-01",
+            fechaFin = "2026-12-20",
+        )
+        assertTrue(base.vigente(hoy))
+        assertTrue(base.copy(fechaFin = "2026-12-16").vigente(hoy))
+        assertFalse(base.copy(fechaFin = "2026-12-15").vigente(hoy))
+        assertFalse(base.copy(activo = false).vigente(hoy))
+    }
+
+    @Test
+    fun `inquilino solo ve datos de su departamento y no cuotas ni medidores`() {
+        val inquilino = Usuario(
+            id = "u5",
+            nombre = "Inquilino Demo",
+            email = "inquilino@edificio.pe",
+            password = "",
+            rol = Rol.INQUILINO,
+            depto = "101",
+        )
+        assertTrue(demo.gastosVisibles(inquilino).isEmpty())
+        assertTrue(demo.medidoresVisibles(inquilino).isEmpty())
+        assertTrue(demo.paquetesVisibles(inquilino).all { it.depto == "101" })
+        assertTrue(demo.visitasVisibles(inquilino).all { it.depto == "101" })
+        assertTrue(demo.reservasVisibles(inquilino).all { it.depto == "101" })
+        assertTrue(demo.comprasVisibles(inquilino).isEmpty())
+        assertTrue(demo.inquilinosVisibles(inquilino).all { it.depto == "101" })
+    }
+
+    @Test
+    fun `propietario solo ve historial de agua de su depto y compras no`() {
+        val medidores = demo.medidoresVisibles(propietario101)
+        assertTrue(medidores.all { it.tipo == TipoMedidor.AGUA_DEPTO && it.depto == "101" })
+        assertTrue(demo.comprasVisibles(propietario101).isEmpty())
+        assertTrue(demo.inquilinosVisibles(propietario101).all { it.depto == "101" })
+    }
+
+    @Test
+    fun `compras visibles para conserje solo son reembolsos y admin ve todas`() {
+        val comprasConserje = demo.comprasVisibles(conserje)
+        assertTrue(comprasConserje.all { it.tipo == TipoCompra.REEMBOLSO_CONSERJE })
+        assertEquals(demo.compras.size, demo.comprasVisibles(admin).size)
+        assertEquals(demo.inquilinos.size, demo.inquilinosVisibles(admin).size)
     }
 
     @Test

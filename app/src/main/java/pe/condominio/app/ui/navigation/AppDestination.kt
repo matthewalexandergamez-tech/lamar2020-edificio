@@ -8,8 +8,13 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.ui.graphics.vector.ImageVector
 import pe.condominio.app.data.model.Rol
@@ -25,25 +30,25 @@ enum class AppDestination(
         route = "panel",
         label = "Panel",
         icon = Icons.Filled.Home,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     PAQUETES(
         route = "paquetes",
         label = "Paquetes",
         icon = Icons.Filled.Email,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     VISITAS(
         route = "visitas",
-        label = "Visitas",
+        label = "Accesos y visitas",
         icon = Icons.Filled.Person,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     RESERVAS(
         route = "reservas",
         label = "Reservas",
         icon = Icons.Filled.DateRange,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     GASTOS(
         route = "gastos",
@@ -51,11 +56,23 @@ enum class AppDestination(
         icon = Icons.Filled.ShoppingCart,
         roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
     ),
+    MEDIDORES(
+        route = "medidores",
+        label = "Medidores",
+        icon = Icons.Filled.Settings,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+    ),
     ANUNCIOS(
         route = "anuncios",
         label = "Anuncios",
         icon = Icons.Filled.Notifications,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
+    ),
+    DIRECTORIO(
+        route = "directorio",
+        label = "Directorio y servicios",
+        icon = Icons.Filled.Phone,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     CHECKLIST(
         route = "checklist",
@@ -63,11 +80,29 @@ enum class AppDestination(
         icon = Icons.Filled.CheckCircle,
         roles = setOf(Rol.ADMIN, Rol.CONSERJE),
     ),
+    INVENTARIO(
+        route = "inventario",
+        label = "Inventario",
+        icon = Icons.Filled.List,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE),
+    ),
+    COMPRAS(
+        route = "compras",
+        label = "Compras y reembolsos",
+        icon = Icons.Filled.Send,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE),
+    ),
+    PADRON(
+        route = "padron",
+        label = "Padrón y residentes",
+        icon = Icons.Filled.AccountCircle,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+    ),
     INCIDENCIAS(
         route = "incidencias",
         label = "Incidencias",
         icon = Icons.Filled.Build,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     BITACORA(
         route = "bitacora",
@@ -75,11 +110,11 @@ enum class AppDestination(
         icon = Icons.Filled.Info,
         roles = setOf(Rol.ADMIN),
     ),
-    USUARIOS(
-        route = "usuarios",
-        label = "Usuarios y deptos.",
-        icon = Icons.Filled.AccountCircle,
-        roles = setOf(Rol.ADMIN),
+    RUTINAS(
+        route = "rutinas",
+        label = "Mis rutinas",
+        icon = Icons.Filled.PlayArrow,
+        roles = setOf(Rol.CONSERJE),
     );
 
     companion object {

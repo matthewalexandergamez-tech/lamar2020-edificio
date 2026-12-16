@@ -2,8 +2,17 @@ package pe.condominio.app.data.backend
 
 import kotlinx.coroutines.flow.StateFlow
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.Departamento
+import pe.condominio.app.data.model.Directorio
+import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoReserva
+import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.FotoIncidencia
+import pe.condominio.app.data.model.Inquilino
+import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 
@@ -20,11 +29,52 @@ interface CondominioBackend {
     suspend fun login(email: String, password: String): String?
     suspend fun logout()
 
-    suspend fun registrarPaquete(depto: String, remitente: String, descripcion: String): Boolean
+    /** Autoregistro validado contra el padrón. Devuelve mensaje de error o null si tuvo éxito. */
+    suspend fun registrarPropietario(nombre: String, email: String, password: String): String?
+
+    suspend fun guardarDepartamento(departamento: Departamento): Boolean
+    suspend fun crearInquilino(inquilino: Inquilino): Boolean
+    suspend fun desactivarInquilino(id: Long): Boolean
+    suspend fun crearUsuario(
+        nombre: String,
+        email: String,
+        password: String,
+        rol: pe.condominio.app.data.model.Rol,
+        depto: String?,
+    ): Boolean
+
+    suspend fun registrarPaquete(
+        depto: String,
+        remitente: String,
+        descripcion: String,
+        foto: FotoIncidencia?,
+    ): Boolean
     suspend fun entregarPaquete(id: Long): Boolean
-    suspend fun registrarVisita(visitante: String, depto: String, motivo: String): Boolean
-    suspend fun solicitarReserva(area: String, depto: String, fecha: String, hora: String): Boolean
+
+    suspend fun registrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+    ): Boolean
+    suspend fun marcarSalida(id: Long): Boolean
+
+    suspend fun solicitarReserva(
+        area: String,
+        depto: String,
+        fecha: String,
+        horaInicio: String,
+        horaFin: String,
+        solicitaLimpieza: Boolean,
+    ): Boolean
     suspend fun cambiarEstadoReserva(id: Long, estado: EstadoReserva): Boolean
+    suspend fun registrarEntregaReserva(
+        id: Long,
+        estadoEntrega: EstadoEntrega,
+        fotos: List<FotoIncidencia>,
+        observaciones: String,
+    ): Boolean
+
     suspend fun crearGasto(concepto: String, categoria: String, monto: Double, depto: String): Boolean
     suspend fun marcarPagado(id: Long): Boolean
     suspend fun publicarAnuncio(titulo: String, texto: String): Boolean
@@ -32,6 +82,26 @@ interface CondominioBackend {
     suspend fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean
     suspend fun resolverIncidencia(id: Long): Boolean
     suspend fun purgarFotosAhora(): Int
+
+    suspend fun guardarMedidor(medidor: Medidor): Boolean
+    suspend fun publicarMedidor(id: Long, costo: Double?, notas: String, generarCargo: Boolean): Boolean
+
+    suspend fun guardarDirectorio(item: Directorio): Boolean
+    suspend fun eliminarDirectorio(id: Long): Boolean
+    suspend fun solicitarServicio(servicioId: Long, depto: String, detalle: String): Boolean
+    suspend fun cambiarEstadoSolicitud(id: Long, estado: EstadoSolicitud): Boolean
+
+    suspend fun guardarInventario(item: InventarioItem): Boolean
+    suspend fun eliminarInventario(id: Long): Boolean
+
+    suspend fun registrarCompra(compra: Compra): Boolean
+    suspend fun actualizarPagoCompra(
+        id: Long,
+        voucher: String,
+        numeroOperacion: String,
+        pagado: Boolean,
+    ): Boolean
+
     suspend fun iniciarTurno(fecha: String, turno: Turno): Boolean
     suspend fun toggleChecklistItem(registroId: Long, indice: Int): Boolean
     suspend fun guardarNotaChecklist(registroId: Long, nota: String): Boolean

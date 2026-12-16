@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,12 +68,15 @@ private val cuentasDemo = listOf(
     CuentaDemo("admin", "admin@edificio.pe", "admin123"),
     CuentaDemo("conserje", "conserje@edificio.pe", "conserje123"),
     CuentaDemo("propietario", "propietario@edificio.pe", "propietario123"),
+    CuentaDemo("inquilino", "inquilino@edificio.pe", "inquilino123"),
 )
 
 @Composable
 fun LoginScreen(viewModel: CondominioViewModel) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var nombre by rememberSaveable { mutableStateOf("") }
+    var modoRegistro by rememberSaveable { mutableStateOf(false) }
     val error by viewModel.loginError.collectAsStateWithLifecycle()
     val cargando by viewModel.loginCargando.collectAsStateWithLifecycle()
 
@@ -93,6 +97,12 @@ fun LoginScreen(viewModel: CondominioViewModel) {
     fun intentarLogin() {
         if (!cargando) {
             viewModel.login(email.trim(), password)
+        }
+    }
+
+    fun intentarRegistro() {
+        if (!cargando) {
+            viewModel.registrarPropietario(nombre.trim(), email.trim(), password)
         }
     }
 
@@ -139,12 +149,33 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Inicia sesión según tu rol.",
+                        text = if (modoRegistro) {
+                            "Activa tu cuenta si tu correo ya está registrado en el padrón del edificio."
+                        } else {
+                            "Inicia sesión según tu rol."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextoSecundario,
                     )
 
                     Spacer(Modifier.height(18.dp))
+                    if (modoRegistro) {
+                        AppTextField(
+                            value = nombre,
+                            onValueChange = {
+                                nombre = it
+                                viewModel.limpiarErrorLogin()
+                            },
+                            label = "Nombre completo",
+                            placeholder = "Como figura en tu documento",
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next,
+                            ),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
                     AppTextField(
                         value = email,
                         onValueChange = {
@@ -186,15 +217,42 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                     )
 
                     PrimaryButton(
-                        texto = if (cargando) "Ingresando…" else "Ingresar",
-                        onClick = { intentarLogin() },
+                        texto = when {
+                            cargando && modoRegistro -> "Activando…"
+                            cargando -> "Ingresando…"
+                            modoRegistro -> "Activar mi cuenta"
+                            else -> "Ingresar"
+                        },
+                        onClick = { if (modoRegistro) intentarRegistro() else intentarLogin() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
-                        enabled = !cargando,
+                        enabled = !cargando && email.isNotBlank() && password.isNotBlank() &&
+                            (!modoRegistro || nombre.isNotBlank()),
                     )
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = if (modoRegistro) {
+                            "← Ya tengo cuenta, volver a iniciar sesión"
+                        } else {
+                            "Activar mi cuenta de Propietario"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Primario,
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clickable {
+                                modoRegistro = !modoRegistro
+                                viewModel.limpiarErrorLogin()
+                            }
+                            .padding(vertical = 4.dp),
+                    )
+
+                    if (!modoRegistro) {
+                        Spacer(Modifier.height(18.dp))
 
                     Column(
                         modifier = Modifier
@@ -230,6 +288,7 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

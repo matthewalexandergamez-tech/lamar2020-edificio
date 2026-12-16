@@ -5,8 +5,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.Departamento
+import pe.condominio.app.data.model.Directorio
+import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoReserva
+import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.FotoIncidencia
+import pe.condominio.app.data.model.Inquilino
+import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.repository.CondominioRepository
@@ -28,19 +37,60 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
 
     override suspend fun logout() = repo.logout()
 
-    override suspend fun registrarPaquete(depto: String, remitente: String, descripcion: String): Boolean =
-        repo.registrarPaquete(depto, remitente, descripcion)
+    override suspend fun registrarPropietario(nombre: String, email: String, password: String): String? =
+        repo.registrarPropietario(nombre, email, password)
+
+    override suspend fun guardarDepartamento(departamento: Departamento): Boolean =
+        repo.guardarDepartamento(departamento)
+
+    override suspend fun crearInquilino(inquilino: Inquilino): Boolean = repo.crearInquilino(inquilino)
+
+    override suspend fun desactivarInquilino(id: Long): Boolean = repo.desactivarInquilino(id)
+
+    override suspend fun crearUsuario(
+        nombre: String,
+        email: String,
+        password: String,
+        rol: pe.condominio.app.data.model.Rol,
+        depto: String?,
+    ): Boolean = repo.crearUsuario(nombre, email, password, rol, depto)
+
+    override suspend fun registrarPaquete(
+        depto: String,
+        remitente: String,
+        descripcion: String,
+        foto: FotoIncidencia?,
+    ): Boolean = repo.registrarPaquete(depto, remitente, descripcion, foto)
 
     override suspend fun entregarPaquete(id: Long): Boolean = repo.entregarPaquete(id)
 
-    override suspend fun registrarVisita(visitante: String, depto: String, motivo: String): Boolean =
-        repo.registrarVisita(visitante, depto, motivo)
+    override suspend fun registrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+    ): Boolean = repo.registrarVisita(visitante, depto, motivo, tipo)
 
-    override suspend fun solicitarReserva(area: String, depto: String, fecha: String, hora: String): Boolean =
-        repo.solicitarReserva(area, depto, fecha, hora)
+    override suspend fun marcarSalida(id: Long): Boolean = repo.marcarSalida(id)
+
+    override suspend fun solicitarReserva(
+        area: String,
+        depto: String,
+        fecha: String,
+        horaInicio: String,
+        horaFin: String,
+        solicitaLimpieza: Boolean,
+    ): Boolean = repo.solicitarReserva(area, depto, fecha, horaInicio, horaFin, solicitaLimpieza)
 
     override suspend fun cambiarEstadoReserva(id: Long, estado: EstadoReserva): Boolean =
         repo.cambiarEstadoReserva(id, estado)
+
+    override suspend fun registrarEntregaReserva(
+        id: Long,
+        estadoEntrega: EstadoEntrega,
+        fotos: List<FotoIncidencia>,
+        observaciones: String,
+    ): Boolean = repo.registrarEntregaReserva(id, estadoEntrega, fotos, observaciones)
 
     override suspend fun crearGasto(concepto: String, categoria: String, monto: Double, depto: String): Boolean =
         repo.crearGasto(concepto, categoria, monto, depto)
@@ -62,6 +112,38 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
     override suspend fun resolverIncidencia(id: Long): Boolean = repo.resolverIncidencia(id)
 
     override suspend fun purgarFotosAhora(): Int = repo.purgarFotosAhora()
+
+    override suspend fun guardarMedidor(medidor: Medidor): Boolean = repo.guardarMedidor(medidor)
+
+    override suspend fun publicarMedidor(
+        id: Long,
+        costo: Double?,
+        notas: String,
+        generarCargo: Boolean,
+    ): Boolean = repo.publicarMedidor(id, costo, notas, generarCargo)
+
+    override suspend fun guardarDirectorio(item: Directorio): Boolean = repo.guardarDirectorio(item)
+
+    override suspend fun eliminarDirectorio(id: Long): Boolean = repo.eliminarDirectorio(id)
+
+    override suspend fun solicitarServicio(servicioId: Long, depto: String, detalle: String): Boolean =
+        repo.solicitarServicio(servicioId, depto, detalle)
+
+    override suspend fun cambiarEstadoSolicitud(id: Long, estado: EstadoSolicitud): Boolean =
+        repo.cambiarEstadoSolicitud(id, estado)
+
+    override suspend fun guardarInventario(item: InventarioItem): Boolean = repo.guardarInventario(item)
+
+    override suspend fun eliminarInventario(id: Long): Boolean = repo.eliminarInventario(id)
+
+    override suspend fun registrarCompra(compra: Compra): Boolean = repo.registrarCompra(compra)
+
+    override suspend fun actualizarPagoCompra(
+        id: Long,
+        voucher: String,
+        numeroOperacion: String,
+        pagado: Boolean,
+    ): Boolean = repo.actualizarPagoCompra(id, voucher, numeroOperacion, pagado)
 
     override suspend fun iniciarTurno(fecha: String, turno: Turno): Boolean = repo.iniciarTurno(fecha, turno)
 

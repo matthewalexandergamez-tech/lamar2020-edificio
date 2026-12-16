@@ -61,12 +61,17 @@ import pe.condominio.app.ui.components.RoleBadge
 import pe.condominio.app.ui.screens.AnunciosScreen
 import pe.condominio.app.ui.screens.BitacoraScreen
 import pe.condominio.app.ui.screens.ChecklistScreen
+import pe.condominio.app.ui.screens.ComprasScreen
 import pe.condominio.app.ui.screens.DashboardScreen
+import pe.condominio.app.ui.screens.DirectorioScreen
 import pe.condominio.app.ui.screens.GastosScreen
 import pe.condominio.app.ui.screens.IncidenciasScreen
+import pe.condominio.app.ui.screens.InventarioScreen
+import pe.condominio.app.ui.screens.MedidoresScreen
+import pe.condominio.app.ui.screens.PadronScreen
 import pe.condominio.app.ui.screens.PaquetesScreen
 import pe.condominio.app.ui.screens.ReservasScreen
-import pe.condominio.app.ui.screens.UsuariosScreen
+import pe.condominio.app.ui.screens.RutinasScreen
 import pe.condominio.app.ui.screens.VisitasScreen
 import pe.condominio.app.ui.theme.AzulNoche
 import pe.condominio.app.ui.theme.AzulNocheClaro
@@ -195,11 +200,26 @@ fun MainScaffold(
                 composable(AppDestination.GASTOS.route) {
                     GastosScreen(data = data, sesion = sesion, viewModel = viewModel)
                 }
+                composable(AppDestination.MEDIDORES.route) {
+                    MedidoresScreen(data = data, sesion = sesion, viewModel = viewModel)
+                }
                 composable(AppDestination.ANUNCIOS.route) {
                     AnunciosScreen(data = data, sesion = sesion, viewModel = viewModel)
                 }
+                composable(AppDestination.DIRECTORIO.route) {
+                    DirectorioScreen(data = data, sesion = sesion, viewModel = viewModel)
+                }
                 composable(AppDestination.CHECKLIST.route) {
                     ChecklistScreen(data = data, sesion = sesion, viewModel = viewModel)
+                }
+                composable(AppDestination.INVENTARIO.route) {
+                    InventarioScreen(data = data, sesion = sesion, viewModel = viewModel)
+                }
+                composable(AppDestination.COMPRAS.route) {
+                    ComprasScreen(data = data, sesion = sesion, viewModel = viewModel)
+                }
+                composable(AppDestination.PADRON.route) {
+                    PadronScreen(data = data, sesion = sesion, viewModel = viewModel)
                 }
                 composable(AppDestination.INCIDENCIAS.route) {
                     IncidenciasScreen(data = data, sesion = sesion, viewModel = viewModel)
@@ -207,8 +227,8 @@ fun MainScaffold(
                 composable(AppDestination.BITACORA.route) {
                     BitacoraScreen(data = data, sesion = sesion)
                 }
-                composable(AppDestination.USUARIOS.route) {
-                    UsuariosScreen(data = data, sesion = sesion)
+                composable(AppDestination.RUTINAS.route) {
+                    RutinasScreen(viewModel = viewModel, sesion = sesion)
                 }
             }
         }

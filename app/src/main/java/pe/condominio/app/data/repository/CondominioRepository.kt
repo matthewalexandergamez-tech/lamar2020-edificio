@@ -13,31 +13,57 @@ import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.Catalogos
 import pe.condominio.app.data.model.ChecklistItem
 import pe.condominio.app.data.model.ChecklistRegistro
+import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.Departamento
+import pe.condominio.app.data.model.Directorio
+import pe.condominio.app.data.model.EstadoAcceso
 import pe.condominio.app.data.model.EstadoChecklist
+import pe.condominio.app.data.model.EstadoCompra
+import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoGasto
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoPaquete
 import pe.condominio.app.data.model.EstadoReserva
+import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.Evento
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Gasto
 import pe.condominio.app.data.model.Incidencia
+import pe.condominio.app.data.model.Inquilino
+import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.Medidor
 import pe.condominio.app.data.model.Paquete
 import pe.condominio.app.data.model.Reserva
 import pe.condominio.app.data.model.Rol
+import pe.condominio.app.data.model.SolicitudServicio
+import pe.condominio.app.data.model.TipoAcceso
+import pe.condominio.app.data.model.TipoCompra
+import pe.condominio.app.data.model.TipoMedidor
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
 import pe.condominio.app.domain.fotoVencida
 import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.puedeConfirmarReservas
+import pe.condominio.app.domain.puedeCrearUsuarios
 import pe.condominio.app.domain.puedeEditarPlantilla
+import pe.condominio.app.domain.puedeGestionarCompras
+import pe.condominio.app.domain.puedeGestionarDirectorio
 import pe.condominio.app.domain.puedeGestionarGastos
+import pe.condominio.app.domain.puedeGestionarInventario
+import pe.condominio.app.domain.puedeGestionarPadron
 import pe.condominio.app.domain.puedeGestionarPaquetes
 import pe.condominio.app.domain.puedePublicarAnuncios
+import pe.condominio.app.domain.puedePublicarMedidores
+import pe.condominio.app.domain.puedeRegistrarEntregaReserva
+import pe.condominio.app.domain.puedeRegistrarMedidores
+import pe.condominio.app.domain.puedeRegistrarReembolso
 import pe.condominio.app.domain.puedeRegistrarVisitas
 import pe.condominio.app.domain.puedeResolverIncidencias
+import pe.condominio.app.domain.puedeSolicitarServicios
 import pe.condominio.app.domain.puedeVerChecklist
+import pe.condominio.app.domain.vigente
+import pe.condominio.app.domain.veTodoElEdificio
 import pe.condominio.app.util.Fechas
 import pe.condominio.app.util.PhotoManager
 import java.io.File
@@ -84,6 +110,15 @@ class CondominioRepository(context: Context) {
             it.email.equals(email.trim(), ignoreCase = true) && it.password == password
         } ?: return "Correo o contraseña incorrectos."
 
+        if (usuario.rol == Rol.INQUILINO) {
+            val inquilino = _data.value.inquilinos.firstOrNull {
+                it.usuarioId == usuario.id || it.email.equals(usuario.email, ignoreCase = true)
+            }
+            if (inquilino == null || !inquilino.vigente()) {
+                return "Tu acceso como inquilino temporal venció. Contacta al propietario."
+            }
+        }
+
         _sesion.value = usuario
         prefs.edit().putString("usuario_id", usuario.id).apply()
         registrarEvento("Acceso", "${usuario.nombre} (${usuario.rol.label}) inició sesión")
@@ -97,9 +132,218 @@ class CondominioRepository(context: Context) {
         prefs.edit().remove("usuario_id").apply()
     }
 
+    /**
+     * Autoregistro: valida que el correo pertenezca a un propietario del padrón o a un
+     * inquilino temporal vigente. No requiere que el conserje reparta claves.
+     */
+    fun registrarPropietario(nombre: String, email: String, password: String): String? {
+        val correoLimpio = email.trim().lowercase()
+        val nombreLimpio = nombre.trim()
+        if (nombreLimpio.isBlank()) return "Ingresa tu nombre completo."
+        if (correoLimpio.isBlank() || !correoLimpio.contains("@")) return "Ingresa un correo válido."
+        if (password.length < 6) return "La contraseña debe tener al menos 6 caracteres."
+        if (_data.value.usuarios.any { it.email.equals(correoLimpio, ignoreCase = true) }) {
+            return "Ya existe una cuenta con ese correo. Inicia sesión."
+        }
+
+        val depto = _data.value.departamentos.firstOrNull {
+            it.correo.equals(correoLimpio, ignoreCase = true)
+        }
+        val inquilino = _data.value.inquilinos.firstOrNull {
+            it.email.equals(correoLimpio, ignoreCase = true) && it.vigente()
+        }
+        if (depto == null && inquilino == null) {
+            return "Ese correo no figura en el padrón del edificio. Pide al conserje que te registre."
+        }
+
+        val usuario = Usuario(
+            id = "u_${nextId()}",
+            nombre = nombreLimpio,
+            email = correoLimpio,
+            password = password,
+            rol = if (depto != null) Rol.PROPIETARIO else Rol.INQUILINO,
+            depto = depto?.numero ?: inquilino?.depto,
+        )
+        actualizar { datos ->
+            datos.copy(
+                usuarios = datos.usuarios + usuario,
+                departamentos = datos.departamentos.map {
+                    if (it.numero == usuario.depto) it.copy(propietario = if (depto != null) nombreLimpio else it.propietario) else it
+                },
+                inquilinos = datos.inquilinos.map {
+                    if (inquilino != null && it.id == inquilino.id) it.copy(usuarioId = usuario.id) else it
+                },
+            )
+        }
+        registrarEvento("Acceso", "Activó su cuenta de ${usuario.rol.label} ($correoLimpio)")
+        persistir()
+
+        _sesion.value = usuario
+        prefs.edit().putString("usuario_id", usuario.id).apply()
+        return null
+    }
+
+    /* ============ PADRÓN DE RESIDENTES ============ */
+
+    fun guardarDepartamento(departamento: Departamento): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarPadron()) return false
+        val numero = departamento.numero.trim().ifBlank { return false }
+
+        val existente = _data.value.departamentos.firstOrNull { it.numero == numero }
+        val ficha = departamento.copy(numero = numero)
+        actualizar { datos ->
+            val lista = if (existente == null) {
+                datos.departamentos + ficha
+            } else {
+                datos.departamentos.map { if (it.numero == numero) ficha else it }
+            }
+            datos.copy(departamentos = lista.sortedBy { it.numero })
+        }
+        registrarEvento(
+            "Padrón",
+            if (existente == null) "Creó la ficha del Depto. $numero" else "Actualizó la ficha del Depto. $numero",
+        )
+        persistir()
+        return true
+    }
+
+    fun crearInquilino(inquilino: Inquilino): Boolean {
+        val usuario = _sesion.value ?: return false
+        val depto = inquilino.depto.trim()
+        if (depto.isBlank()) return false
+        val permitido = when (usuario.rol) {
+            Rol.ADMIN, Rol.CONSERJE -> true
+            Rol.PROPIETARIO -> usuario.depto == depto
+            else -> false
+        }
+        if (!permitido) return false
+        if (inquilino.nombre.isBlank() || inquilino.email.isBlank()) return false
+        if (inquilino.fechaInicio.isBlank() || inquilino.fechaFin.isBlank()) return false
+        if (inquilino.fechaFin < inquilino.fechaInicio) return false
+
+        val id = nextId()
+        val nuevoUsuario = if (_data.value.usuarios.none {
+                it.email.equals(inquilino.email.trim(), ignoreCase = true)
+            }
+        ) {
+            Usuario(
+                id = "u_inq_$id",
+                nombre = inquilino.nombre.trim(),
+                email = inquilino.email.trim().lowercase(),
+                password = inquilino.password.ifBlank { "inquilino123" },
+                rol = Rol.INQUILINO,
+                depto = depto,
+            )
+        } else {
+            null
+        }
+
+        val registro = inquilino.copy(
+            id = id,
+            depto = depto,
+            email = inquilino.email.trim().lowercase(),
+            activo = true,
+            usuarioId = nuevoUsuario?.id,
+            creado = Fechas.ahora(),
+        )
+        actualizar { datos ->
+            datos.copy(
+                inquilinos = datos.inquilinos + registro,
+                usuarios = if (nuevoUsuario != null) datos.usuarios + nuevoUsuario else datos.usuarios,
+            )
+        }
+        registrarEvento(
+            "Inquilino",
+            "Registró inquilino temporal en Depto. $depto: ${registro.nombre} (${registro.fechaInicio} → ${registro.fechaFin})",
+        )
+        persistir()
+        return true
+    }
+
+    fun desactivarInquilino(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        val inquilino = _data.value.inquilinos.firstOrNull { it.id == id } ?: return false
+        val permitido = when (usuario.rol) {
+            Rol.ADMIN, Rol.CONSERJE -> true
+            Rol.PROPIETARIO -> usuario.depto == inquilino.depto
+            else -> false
+        }
+        if (!permitido) return false
+
+        actualizar { datos ->
+            datos.copy(
+                inquilinos = datos.inquilinos.map {
+                    if (it.id == id) it.copy(activo = false) else it
+                },
+                usuarios = datos.usuarios.filterNot { u ->
+                    u.id == inquilino.usuarioId || (u.rol == Rol.INQUILINO && u.email.equals(inquilino.email, true))
+                },
+            )
+        }
+        if (_sesion.value?.email.equals(inquilino.email, ignoreCase = true)) logout()
+        registrarEvento("Inquilino", "Desactivó el acceso del inquilino ${inquilino.nombre} (Depto. ${inquilino.depto})")
+        persistir()
+        return true
+    }
+
+    /**
+     * Creación manual de cuentas por staff (admin o conserje).
+     * En el prototipo local incluye la contraseña; en Supabase usa la RPC segura.
+     */
+    fun crearUsuario(
+        nombre: String,
+        email: String,
+        password: String,
+        rol: Rol,
+        depto: String?,
+    ): Boolean {
+        val actual = _sesion.value ?: return false
+        if (!actual.rol.puedeCrearUsuarios()) return false
+        if (actual.rol == Rol.CONSERJE && rol == Rol.ADMIN) return false
+        val nombreLimpio = nombre.trim().ifBlank { return false }
+        val correoLimpio = email.trim().lowercase()
+        if (!correoLimpio.contains("@")) return false
+        if (password.length < 6) return false
+        if (_data.value.usuarios.any { it.email.equals(correoLimpio, ignoreCase = true) }) return false
+        val deptoLimpio = depto?.trim()?.takeIf { it.isNotBlank() }
+        if (rol == Rol.PROPIETARIO || rol == Rol.INQUILINO) {
+            if (deptoLimpio == null || _data.value.departamentos.none { it.numero == deptoLimpio }) return false
+        }
+
+        val usuario = Usuario(
+            id = "u_${nextId()}",
+            nombre = nombreLimpio,
+            email = correoLimpio,
+            password = password,
+            rol = rol,
+            depto = deptoLimpio,
+        )
+        actualizar { datos ->
+            datos.copy(
+                usuarios = datos.usuarios + usuario,
+                departamentos = datos.departamentos.map {
+                    if (rol == Rol.PROPIETARIO && it.numero == deptoLimpio) {
+                        it.copy(propietario = nombreLimpio, correo = correoLimpio)
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        registrarEvento("Usuario", "Creó cuenta manual (${rol.label}) para $correoLimpio")
+        persistir()
+        return true
+    }
+
     /* ============ PAQUETES ============ */
 
-    fun registrarPaquete(depto: String, remitente: String, descripcion: String): Boolean {
+    fun registrarPaquete(
+        depto: String,
+        remitente: String,
+        descripcion: String,
+        foto: FotoIncidencia? = null,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeGestionarPaquetes()) return false
         val deptoLimpio = depto.trim().ifBlank { return false }
@@ -114,6 +358,7 @@ class CondominioRepository(context: Context) {
             fecha = Fechas.ahora(),
             estado = EstadoPaquete.RECIBIDO,
             registradoPor = usuario.nombre,
+            foto = foto,
         )
         actualizar { it.copy(paquetes = it.paquetes + paquete) }
         registrarEvento("Paquete", "Registró paquete para Depto. $deptoLimpio ($remLimpio)")
@@ -139,9 +384,14 @@ class CondominioRepository(context: Context) {
         return true
     }
 
-    /* ============ VISITAS ============ */
+    /* ============ CONTROL DE ACCESOS ============ */
 
-    fun registrarVisita(visitante: String, depto: String, motivo: String): Boolean {
+    fun registrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso = TipoAcceso.VISITA_RESIDENTE,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeRegistrarVisitas()) return false
         val nombre = visitante.trim().ifBlank { return false }
@@ -153,37 +403,69 @@ class CondominioRepository(context: Context) {
             depto = deptoLimpio,
             motivo = motivo.trim(),
             fecha = Fechas.ahora(),
-            estado = pe.condominio.app.data.model.EstadoVisita.REGISTRADA,
+            tipo = tipo,
+            estado = EstadoAcceso.EN_EDIFICIO,
+            horaIngreso = Fechas.horaActual(),
+            registradoPor = usuario.nombre,
         )
         actualizar { it.copy(visitas = it.visitas + visita) }
-        registrarEvento("Visita", "Registró visita de $nombre al Depto. $deptoLimpio")
+        registrarEvento("Acceso", "Ingreso de $nombre (${tipo.label}) al Depto. $deptoLimpio")
+        persistir()
+        return true
+    }
+
+    fun marcarSalida(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarVisitas()) return false
+        val visita = _data.value.visitas.firstOrNull { it.id == id } ?: return false
+        if (visita.estado == EstadoAcceso.RETIRADO) return true
+
+        val salida = Fechas.horaActual()
+        actualizar { datos ->
+            datos.copy(
+                visitas = datos.visitas.map {
+                    if (it.id == id) it.copy(estado = EstadoAcceso.RETIRADO, horaSalida = salida) else it
+                },
+            )
+        }
+        registrarEvento("Acceso", "Salida de ${visita.visitante} del Depto. ${visita.depto} ($salida)")
         persistir()
         return true
     }
 
     /* ============ RESERVAS ============ */
 
-    fun solicitarReserva(area: String, depto: String, fecha: String, hora: String): Boolean {
+    fun solicitarReserva(
+        area: String,
+        depto: String,
+        fecha: String,
+        horaInicio: String,
+        horaFin: String,
+        solicitaLimpieza: Boolean,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
-        val deptoFinal = if (usuario.rol == Rol.PROPIETARIO) {
-            usuario.depto ?: return false
-        } else {
-            depto.trim().ifBlank { return false }
+        val deptoFinal = when (usuario.rol) {
+            Rol.PROPIETARIO, Rol.INQUILINO -> usuario.depto ?: return false
+            else -> depto.trim().ifBlank { return false }
         }
-        if (area.isBlank() || fecha.isBlank() || hora.isBlank()) return false
+        if (area.isBlank() || fecha.isBlank() || horaInicio.isBlank() || horaFin.isBlank()) return false
+        if (horaFin <= horaInicio) return false
 
         val reserva = Reserva(
             id = nextId(),
             area = area.trim(),
             depto = deptoFinal,
             fecha = fecha.trim(),
-            hora = hora.trim(),
+            hora = horaInicio.trim(),
+            horaFin = horaFin.trim(),
             estado = EstadoReserva.PENDIENTE,
+            solicitaLimpieza = solicitaLimpieza,
         )
         actualizar { it.copy(reservas = it.reservas + reserva) }
         registrarEvento(
             "Reserva",
-            "Solicitó reserva: ${reserva.area} · Depto. $deptoFinal · ${reserva.fecha} ${reserva.hora}",
+            "Solicitó reserva: ${reserva.area} · Depto. $deptoFinal · ${reserva.fecha} " +
+                "${reserva.hora}–${reserva.horaFin}${if (solicitaLimpieza) " · pidió limpieza" else ""}",
         )
         persistir()
         return true
@@ -206,6 +488,38 @@ class CondominioRepository(context: Context) {
         registrarEvento(
             "Reserva",
             "${reserva.estado.label} → ${estado.label}: ${reserva.area} · Depto. ${reserva.depto}",
+        )
+        persistir()
+        return true
+    }
+
+    fun registrarEntregaReserva(
+        id: Long,
+        estadoEntrega: EstadoEntrega,
+        fotos: List<FotoIncidencia>,
+        observaciones: String,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarEntregaReserva()) return false
+        val reserva = _data.value.reservas.firstOrNull { it.id == id } ?: return false
+        if (reserva.estado != EstadoReserva.CONFIRMADA) return false
+
+        actualizar { datos ->
+            datos.copy(
+                reservas = datos.reservas.map {
+                    if (it.id == id) it.copy(
+                        estadoEntrega = estadoEntrega,
+                        observacionesEntrega = observaciones.trim(),
+                        fotosEntrega = fotos,
+                        entregaReportadaPor = usuario.nombre,
+                        entregaEl = Fechas.ahora(),
+                    ) else it
+                },
+            )
+        }
+        registrarEvento(
+            "Reserva",
+            "Reportó entrega de ${reserva.area} (Depto. ${reserva.depto}): ${estadoEntrega.label} · ${fotos.size} foto(s)",
         )
         persistir()
         return true
@@ -331,6 +645,256 @@ class CondominioRepository(context: Context) {
             "Incidencia",
             "${EstadoIncidencia.ABIERTA.label} → ${EstadoIncidencia.RESUELTA.label}: " +
                 "${incidencia.titulo} · Depto. ${incidencia.depto}",
+        )
+        persistir()
+        return true
+    }
+
+    /* ============ MEDIDORES Y CONSUMOS ============ */
+
+    fun guardarMedidor(medidor: Medidor): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarMedidores()) return false
+        if (medidor.periodo.isBlank()) return false
+        if (medidor.tipo == TipoMedidor.AGUA_DEPTO && medidor.depto.isNullOrBlank()) return false
+        if (medidor.lecturaActual < 0) return false
+
+        val anterior = medidor.lecturaAnterior ?: _data.value.medidores
+            .filter { it.id != medidor.id && it.tipo == medidor.tipo && it.depto == medidor.depto }
+            .maxByOrNull { it.id }
+            ?.lecturaActual
+
+        val registro = medidor.copy(
+            id = if (medidor.id == 0L) nextId() else medidor.id,
+            lecturaAnterior = anterior,
+            registradoPor = medidor.registradoPor.ifBlank { usuario.nombre },
+            fecha = medidor.fecha.ifBlank { Fechas.ahora() },
+        )
+        actualizar { datos ->
+            val existe = datos.medidores.any { it.id == registro.id }
+            datos.copy(
+                medidores = if (existe) {
+                    datos.medidores.map { if (it.id == registro.id) registro else it }
+                } else {
+                    datos.medidores + registro
+                },
+            )
+        }
+        registrarEvento(
+            "Medidor",
+            "Registró lectura ${registro.tipo.label} ${registro.depto ?: "general"} · ${registro.periodo}: " +
+                "${registro.lecturaActual}",
+        )
+        persistir()
+        return true
+    }
+
+    fun publicarMedidor(id: Long, costo: Double?, notas: String, generarCargo: Boolean): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedePublicarMedidores()) return false
+        val medidor = _data.value.medidores.firstOrNull { it.id == id } ?: return false
+        val costoFinal = costo?.takeIf { it > 0.0 }
+
+        actualizar { datos ->
+            datos.copy(
+                medidores = datos.medidores.map {
+                    if (it.id == id) it.copy(costo = costoFinal, notas = notas.trim(), publicado = true) else it
+                },
+            )
+        }
+        if (generarCargo && costoFinal != null && !medidor.depto.isNullOrBlank()) {
+            crearGasto(
+                concepto = "${medidor.tipo.label} ${medidor.periodo}",
+                categoria = if (medidor.tipo == TipoMedidor.LUZ_GENERAL) "Consumo de luz" else "Consumo de agua",
+                monto = costoFinal,
+                depto = medidor.depto,
+            )
+        }
+        registrarEvento(
+            "Medidor",
+            "Publicó ${medidor.tipo.label} ${medidor.depto ?: "general"} ${medidor.periodo}" +
+                (costoFinal?.let { " · S/ ${formatearMonto(it)}" } ?: ""),
+        )
+        persistir()
+        return true
+    }
+
+    /* ============ DIRECTORIO Y SERVICIOS ============ */
+
+    fun guardarDirectorio(item: Directorio): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarDirectorio()) return false
+        if (item.nombre.isBlank() || item.categoria.isBlank()) return false
+
+        val registro = item.copy(
+            id = if (item.id == 0L) nextId() else item.id,
+            nombre = item.nombre.trim(),
+            categoria = item.categoria.trim(),
+        )
+        actualizar { datos ->
+            val existe = datos.directorio.any { it.id == registro.id }
+            datos.copy(
+                directorio = if (existe) {
+                    datos.directorio.map { if (it.id == registro.id) registro else it }
+                } else {
+                    datos.directorio + registro
+                },
+            )
+        }
+        registrarEvento("Directorio", "Guardó contacto: ${registro.nombre} (${registro.tipo.label})")
+        persistir()
+        return true
+    }
+
+    fun eliminarDirectorio(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarDirectorio()) return false
+        val item = _data.value.directorio.firstOrNull { it.id == id } ?: return false
+        actualizar { datos -> datos.copy(directorio = datos.directorio.filterNot { it.id == id }) }
+        registrarEvento("Directorio", "Eliminó contacto: ${item.nombre}")
+        persistir()
+        return true
+    }
+
+    fun solicitarServicio(servicioId: Long, depto: String, detalle: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeSolicitarServicios()) return false
+        val servicio = _data.value.directorio.firstOrNull { it.id == servicioId } ?: return false
+        val deptoFinal = if (usuario.rol.veTodoElEdificio()) {
+            depto.trim().ifBlank { usuario.depto ?: return false }
+        } else {
+            usuario.depto ?: return false
+        }
+        if (detalle.isBlank()) return false
+
+        val solicitud = SolicitudServicio(
+            id = nextId(),
+            servicioId = servicio.id,
+            servicioNombre = servicio.nombre,
+            depto = deptoFinal,
+            detalle = detalle.trim(),
+            estado = EstadoSolicitud.PENDIENTE_CONTACTO,
+            fecha = Fechas.ahora(),
+            actualizado = Fechas.ahora(),
+        )
+        actualizar { it.copy(solicitudesServicio = it.solicitudesServicio + solicitud) }
+        registrarEvento("Servicio", "Solicitó ${servicio.nombre} para Depto. $deptoFinal")
+        persistir()
+        return true
+    }
+
+    fun cambiarEstadoSolicitud(id: Long, estado: EstadoSolicitud): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarDirectorio()) return false
+        val solicitud = _data.value.solicitudesServicio.firstOrNull { it.id == id } ?: return false
+        actualizar { datos ->
+            datos.copy(
+                solicitudesServicio = datos.solicitudesServicio.map {
+                    if (it.id == id) it.copy(estado = estado, actualizado = Fechas.ahora()) else it
+                },
+            )
+        }
+        registrarEvento(
+            "Servicio",
+            "Solicitud #$id (${solicitud.servicioNombre}) → ${estado.label}",
+        )
+        persistir()
+        return true
+    }
+
+    /* ============ INVENTARIO ============ */
+
+    fun guardarInventario(item: InventarioItem): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarInventario()) return false
+        if (item.nombre.isBlank()) return false
+
+        val registro = item.copy(
+            id = if (item.id == 0L) nextId() else item.id,
+            nombre = item.nombre.trim(),
+            cantidad = item.cantidad.coerceAtLeast(0),
+        )
+        actualizar { datos ->
+            val existe = datos.inventario.any { it.id == registro.id }
+            datos.copy(
+                inventario = if (existe) {
+                    datos.inventario.map { if (it.id == registro.id) registro else it }
+                } else {
+                    datos.inventario + registro
+                },
+            )
+        }
+        registrarEvento("Inventario", "Guardó ítem: ${registro.nombre} (${registro.categoria.label})")
+        persistir()
+        return true
+    }
+
+    fun eliminarInventario(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarInventario()) return false
+        val item = _data.value.inventario.firstOrNull { it.id == id } ?: return false
+        actualizar { datos -> datos.copy(inventario = datos.inventario.filterNot { it.id == id }) }
+        registrarEvento("Inventario", "Eliminó ítem: ${item.nombre}")
+        persistir()
+        return true
+    }
+
+    /* ============ COMPRAS Y REEMBOLSOS ============ */
+
+    fun registrarCompra(compra: Compra): Boolean {
+        val usuario = _sesion.value ?: return false
+        val esAdmin = usuario.rol.puedeGestionarCompras()
+        val esReembolso = usuario.rol.puedeRegistrarReembolso()
+        if (!esAdmin && !esReembolso) return false
+        if (compra.concepto.isBlank() || compra.monto <= 0.0) return false
+        if (esReembolso && !esAdmin && compra.tipo != TipoCompra.REEMBOLSO_CONSERJE) return false
+
+        val registro = compra.copy(
+            id = nextId(),
+            concepto = compra.concepto.trim(),
+            fecha = compra.fecha.ifBlank { Fechas.ahora() },
+            estado = if (compra.tipo == TipoCompra.COMPRA_ADMIN) EstadoCompra.PAGADO else EstadoCompra.POR_PAGAR,
+            registradoPor = usuario.nombre,
+            pagadoPor = if (compra.tipo == TipoCompra.COMPRA_ADMIN) usuario.nombre else null,
+            fechaPago = if (compra.tipo == TipoCompra.COMPRA_ADMIN) Fechas.ahora() else null,
+        )
+        actualizar { it.copy(compras = it.compras + registro) }
+        registrarEvento(
+            "Compra",
+            "Registró ${registro.tipo.label}: ${registro.concepto} · S/ ${formatearMonto(registro.monto)}",
+        )
+        persistir()
+        return true
+    }
+
+    fun actualizarPagoCompra(
+        id: Long,
+        voucher: String,
+        numeroOperacion: String,
+        pagado: Boolean,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        val compra = _data.value.compras.firstOrNull { it.id == id } ?: return false
+        val permitido = usuario.rol.puedeGestionarCompras() ||
+            (usuario.rol == Rol.CONSERJE && compra.tipo == TipoCompra.REEMBOLSO_CONSERJE)
+        if (!permitido) return false
+
+        actualizar { datos ->
+            datos.copy(
+                compras = datos.compras.map {
+                    if (it.id == id) it.copy(
+                        voucher = voucher.trim(),
+                        numeroOperacion = numeroOperacion.trim(),
+                        estado = if (pagado) EstadoCompra.PAGADO else it.estado,
+                        pagadoPor = if (pagado) usuario.nombre else it.pagadoPor,
+                        fechaPago = if (pagado) Fechas.ahora() else it.fechaPago,
+                    ) else it
+                },
+            )
+        }
+        registrarEvento(
+            "Compra",
+            "Actualizó ${compra.tipo.label} #$id" + if (pagado) " → Pagado" else " (datos de pago)",
         )
         persistir()
         return true
@@ -561,6 +1125,12 @@ class CondominioRepository(context: Context) {
         datos.gastos.maxOfOrNull { it.id },
         datos.anuncios.maxOfOrNull { it.id },
         datos.incidencias.maxOfOrNull { it.id },
+        datos.medidores.maxOfOrNull { it.id },
+        datos.directorio.maxOfOrNull { it.id },
+        datos.solicitudesServicio.maxOfOrNull { it.id },
+        datos.inventario.maxOfOrNull { it.id },
+        datos.compras.maxOfOrNull { it.id },
+        datos.inquilinos.maxOfOrNull { it.id },
         datos.checklistRegistros.maxOfOrNull { it.id },
         datos.eventos.maxOfOrNull { it.id },
     ).maxOrNull() ?: 0L
