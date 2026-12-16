@@ -1,0 +1,446 @@
+package pe.condominio.app.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import pe.condominio.app.ui.theme.AdminFondo
+import pe.condominio.app.ui.theme.AdminTexto
+import pe.condominio.app.ui.theme.Borde
+import pe.condominio.app.ui.theme.ConserjeFondo
+import pe.condominio.app.ui.theme.ConserjeTexto
+import pe.condominio.app.ui.theme.Error
+import pe.condominio.app.ui.theme.ErrorFondo
+import pe.condominio.app.ui.theme.ErrorTexto
+import pe.condominio.app.ui.theme.ExitoFondo
+import pe.condominio.app.ui.theme.ExitoTexto
+import pe.condominio.app.ui.theme.PendienteFondo
+import pe.condominio.app.ui.theme.PendienteTexto
+import pe.condominio.app.ui.theme.Primario
+import pe.condominio.app.ui.theme.PropietarioFondo
+import pe.condominio.app.ui.theme.PropietarioTexto
+import pe.condominio.app.ui.theme.SistemaFondo
+import pe.condominio.app.ui.theme.SistemaTexto
+import pe.condominio.app.ui.theme.TextoPrincipal
+import pe.condominio.app.ui.theme.TextoSecundario
+
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Borde),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), content = content)
+    }
+}
+
+@Composable
+fun ScreenHeader(titulo: String, subtitulo: String? = null) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp),
+    ) {
+        Text(
+            text = titulo,
+            style = MaterialTheme.typography.headlineMedium,
+            color = TextoPrincipal,
+        )
+        if (!subtitulo.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitulo,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextoSecundario,
+            )
+        }
+    }
+}
+
+@Composable
+fun FormCard(titulo: String, content: @Composable ColumnScope.() -> Unit) {
+    AppCard {
+        Text(
+            text = titulo,
+            style = MaterialTheme.typography.titleMedium,
+            color = TextoPrincipal,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+@Composable
+fun KpiCard(titulo: String, valor: Int, modifier: Modifier = Modifier) {
+    AppCard(modifier = modifier) {
+        Text(
+            text = titulo,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextoSecundario,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = valor.toString(),
+            style = MaterialTheme.typography.headlineLarge,
+            color = TextoPrincipal,
+        )
+    }
+}
+
+@Composable
+private fun PillBase(
+    texto: String,
+    fondo: Color,
+    colorTexto: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(fondo)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = texto,
+            color = colorTexto,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+        )
+    }
+}
+
+enum class EstadoPill { OK, PENDIENTE, CANCELADO, NEUTRAL }
+
+fun estadoPillDe(texto: String): EstadoPill = when {
+    Regex("Pagado|Entregado|Confirmada|Registrada|Resuelta|Finalizado", RegexOption.IGNORE_CASE)
+        .containsMatchIn(texto) -> EstadoPill.OK
+
+    Regex("Pendiente|Recibido|Abierta|En curso", RegexOption.IGNORE_CASE)
+        .containsMatchIn(texto) -> EstadoPill.PENDIENTE
+
+    else -> EstadoPill.CANCELADO
+}
+
+@Composable
+fun StatusPill(texto: String, tipo: EstadoPill = estadoPillDe(texto)) {
+    val (fondo, colorTexto) = when (tipo) {
+        EstadoPill.OK -> ExitoFondo to ExitoTexto
+        EstadoPill.PENDIENTE -> PendienteFondo to PendienteTexto
+        EstadoPill.CANCELADO -> ErrorFondo to ErrorTexto
+        EstadoPill.NEUTRAL -> SistemaFondo to SistemaTexto
+    }
+    PillBase(texto = texto, fondo = fondo, colorTexto = colorTexto)
+}
+
+/** Insignia de rol: admin (rojo), conserje (ámbar), propietario (verde), sistema (azul). */
+@Composable
+fun RoleBadge(rolKey: String) {
+    val clave = rolKey.lowercase()
+    val (fondo, colorTexto) = when (clave) {
+        "admin" -> AdminFondo to AdminTexto
+        "conserje" -> ConserjeFondo to ConserjeTexto
+        "propietario" -> PropietarioFondo to PropietarioTexto
+        else -> SistemaFondo to SistemaTexto
+    }
+    PillBase(texto = clave, fondo = fondo, colorTexto = colorTexto)
+}
+
+@Composable
+fun PrimaryButton(
+    texto: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Primario,
+            contentColor = Color.White,
+            disabledContainerColor = Primario.copy(alpha = 0.35f),
+            disabledContentColor = Color.White.copy(alpha = 0.85f),
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+    ) {
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun SecondaryButton(
+    texto: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White,
+            contentColor = TextoPrincipal,
+            disabledContentColor = TextoSecundario,
+        ),
+        border = BorderStroke(1.dp, Borde),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+    ) {
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun SmallPrimaryButton(
+    texto: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(40.dp),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Primario,
+            contentColor = Color.White,
+            disabledContainerColor = Primario.copy(alpha = 0.35f),
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+    ) {
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun SmallSecondaryButton(
+    texto: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(40.dp),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White,
+            contentColor = TextoPrincipal,
+        ),
+        border = BorderStroke(1.dp, Borde),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+    ) {
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun AppTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    isError: Boolean = false,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { texto -> { Text(texto, color = TextoSecundario.copy(alpha = 0.7f)) } },
+        modifier = modifier,
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        keyboardOptions = keyboardOptions,
+        visualTransformation = visualTransformation,
+        isError = isError,
+        shape = RoundedCornerShape(10.dp),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextoPrincipal),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = TextoPrincipal,
+            unfocusedTextColor = TextoPrincipal,
+            disabledTextColor = TextoPrincipal.copy(alpha = 0.65f),
+            focusedContainerColor = Color.White,
+            unfocusedContainerColor = Color.White,
+            disabledContainerColor = Color.White.copy(alpha = 0.6f),
+            focusedBorderColor = Primario,
+            unfocusedBorderColor = Borde,
+            disabledBorderColor = Borde,
+            errorBorderColor = Error,
+            focusedLabelColor = Primario,
+            unfocusedLabelColor = TextoSecundario,
+            disabledLabelColor = TextoSecundario.copy(alpha = 0.7f),
+            cursorColor = Primario,
+        ),
+    )
+}
+
+@Composable
+fun SelectorField(
+    label: String,
+    selected: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextoSecundario,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (enabled) Color.White else Color.White.copy(alpha = 0.6f))
+                    .border(1.dp, Borde, RoundedCornerShape(10.dp))
+                    .clickable(enabled = enabled) { expanded = true }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = selected,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (enabled) TextoPrincipal else TextoSecundario,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = "Desplegable",
+                    tint = TextoSecundario,
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = Color.White,
+            ) {
+                options.forEach { opcion ->
+                    DropdownMenuItem(
+                        text = { Text(opcion, color = TextoPrincipal) },
+                        onClick = {
+                            onSelect(opcion)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyState(texto: String) {
+    Text(
+        text = texto,
+        style = MaterialTheme.typography.bodyMedium,
+        color = TextoSecundario,
+        modifier = Modifier.padding(vertical = 8.dp),
+    )
+}
+
+/** Fila simple etiqueta/valor para tarjetas de detalle. */
+@Composable
+fun DetailRow(etiqueta: String, valor: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(
+            text = etiqueta,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextoSecundario,
+            modifier = Modifier.width(92.dp),
+        )
+        Text(
+            text = valor,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextoPrincipal,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

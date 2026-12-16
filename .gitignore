@@ -1,0 +1,29 @@
+# Android / Gradle
+*.iml
+.gradle
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Kotlin
+.kotlin/
+
+# IDE
+.idea/
+*.iws
+.DS_Store
+
+# Logs
+*.log
+
+# OpenCode local config
+opencode.json
+.opencode/
+
+# Signed / release artifacts
+*.apk
+*.aab
+*.ks
+*.jks
