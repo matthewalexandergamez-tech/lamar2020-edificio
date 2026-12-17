@@ -96,10 +96,11 @@ alter table condominio.visitas
     add column if not exists hora_salida time,
     add column if not exists registrado_por_nombre text not null default '';
 
+alter table condominio.visitas drop constraint if exists visitas_estado_check;
+
 update condominio.visitas set estado = 'En edificio' where estado = 'Registrada';
 update condominio.visitas set hora_ingreso = fecha::time where hora_ingreso is null;
 
-alter table condominio.visitas drop constraint if exists visitas_estado_check;
 alter table condominio.visitas
     add constraint visitas_estado_check
     check (estado in ('En edificio', 'Retirado'));
