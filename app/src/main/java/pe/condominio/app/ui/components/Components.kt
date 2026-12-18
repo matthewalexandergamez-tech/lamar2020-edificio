@@ -159,13 +159,22 @@ private fun PillBase(
 enum class EstadoPill { OK, PENDIENTE, CANCELADO, NEUTRAL }
 
 fun estadoPillDe(texto: String): EstadoPill = when {
-    Regex("Pagado|Entregado|Confirmada|Registrada|Resuelta|Finalizado", RegexOption.IGNORE_CASE)
-        .containsMatchIn(texto) -> EstadoPill.OK
+    Regex(
+        "Pagado|Entregado|Confirmada|Registrada|Resuelta|Finalizado|Retirado|Disponible|Vigente|Limpio y conforme",
+        RegexOption.IGNORE_CASE,
+    ).containsMatchIn(texto) -> EstadoPill.OK
 
-    Regex("Pendiente|Recibido|Abierta|En curso", RegexOption.IGNORE_CASE)
-        .containsMatchIn(texto) -> EstadoPill.PENDIENTE
+    Regex(
+        "Pendiente|Recibido|Abierta|En curso|Programado|En edificio|Se está terminando|Ocupado|Regular|Por confirmar|En coordinación",
+        RegexOption.IGNORE_CASE,
+    ).containsMatchIn(texto) -> EstadoPill.PENDIENTE
 
-    else -> EstadoPill.CANCELADO
+    Regex(
+        "Cancelada|Cancelado|Desactivado|Vencido|Por pedir|Malo|Incompleto",
+        RegexOption.IGNORE_CASE,
+    ).containsMatchIn(texto) -> EstadoPill.CANCELADO
+
+    else -> EstadoPill.NEUTRAL
 }
 
 @Composable

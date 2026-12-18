@@ -28,13 +28,19 @@ import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
 import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.MantenimientoProgramado
 import pe.condominio.app.data.model.TipoAcceso
+import pe.condominio.app.data.model.TipoMantenimiento
+import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.remote.SupabaseConfig
+import pe.condominio.app.util.AlarmasLocales
 import pe.condominio.app.util.Fechas
 import pe.condominio.app.util.PhotoManager
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 class CondominioViewModel(application: Application) : AndroidViewModel(application) {
     private val app: Application = application
@@ -65,6 +71,7 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
     val loginError: StateFlow<String?> = _loginError.asStateFlow()
 
     init {
+        AlarmasLocales.crearCanal(app)
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { backend.iniciar() }
@@ -196,17 +203,143 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         if (esConserje()) rutinasRepo.limpiarHistorial()
     }
 
+    /* ============ MIS TRABAJOS ADICIONALES (privado, solo local) ============ */
+
+    fun agregarTrabajoAdicional(
+        descripcion: String,
+        deptoCliente: String,
+        fecha: String,
+        notas: String,
+        monto: Double,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (!esConserje()) {
+            onResult(false)
+            return
+        }
+        onResult(rutinasRepo.agregarTrabajo(descripcion, deptoCliente, fecha, notas, monto))
+    }
+
+    fun eliminarTrabajoAdicional(id: Long) {
+        if (esConserje()) rutinasRepo.eliminarTrabajo(id)
+    }
+
+    /* ============ MANTENIMIENTOS Y ALARMAS (privado + notificación local) ============ */
+
+    fun agregarMantenimiento(
+        equipo: String,
+        tipo: TipoMantenimiento,
+        frecuenciaDias: Int,
+        ultimoServicio: String,
+        proximoServicio: String,
+        notas: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (!esConserje()) {
+            onResult(false)
+            return
+        }
+        val ok = rutinasRepo.agregarMantenimiento(
+            equipo, tipo, frecuenciaDias, ultimoServicio, proximoServicio, notas,
+        )
+        if (ok) {
+            rutinasRepo.data.value.mantenimientos.lastOrNull()?.let(::programarAlarmaMantenimiento)
+        }
+        onResult(ok)
+    }
+
+    fun registrarServicioMantenimiento(id: Long, fecha: String, onResult: (Boolean) -> Unit = {}) {
+        if (!esConserje()) {
+            onResult(false)
+            return
+        }
+        AlarmasLocales.cancelar(app, id)
+        val actualizado = rutinasRepo.registrarServicioMantenimiento(id, fecha)
+        if (actualizado != null) programarAlarmaMantenimiento(actualizado)
+        onResult(actualizado != null)
+    }
+
+    fun eliminarMantenimiento(id: Long) {
+        if (!esConserje()) return
+        AlarmasLocales.cancelar(app, id)
+        rutinasRepo.eliminarMantenimiento(id)
+    }
+
+    private fun programarAlarmaMantenimiento(mantenimiento: MantenimientoProgramado) {
+        val dispara = "${mantenimiento.proximoServicio} 09:00"
+        val texto = buildString {
+            append("Toca servicio de ${mantenimiento.equipo} (cada ${mantenimiento.frecuenciaDias} días).")
+            if (mantenimiento.notas.isNotBlank()) append(" ${mantenimiento.notas}")
+        }
+        AlarmasLocales.programar(
+            app,
+            mantenimiento.id,
+            "Mantenimiento preventivo: ${mantenimiento.equipo}",
+            texto,
+            dispara,
+        )
+    }
+
+    /**
+     * Alarma rápida (llave de paso de agua / cisterna) que se dispara en X días y X horas.
+     * Todo queda en el dispositivo, sin backend.
+     */
+    fun agregarAlarmaRapida(
+        titulo: String,
+        descripcion: String,
+        dias: Int,
+        horas: Int,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (!esConserje()) {
+            onResult(false)
+            return
+        }
+        if (dias < 0 || horas < 0 || (dias == 0 && horas == 0)) {
+            onResult(false)
+            return
+        }
+        val cuando = LocalDateTime.now()
+            .plusDays(dias.toLong())
+            .plusHours(horas.toLong())
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        val alarma = rutinasRepo.agregarAlarma(titulo, descripcion, cuando)
+        if (alarma != null) {
+            AlarmasLocales.programar(
+                app,
+                alarma.id,
+                "Alarma: ${alarma.titulo}",
+                alarma.descripcion.ifBlank { "Recordatorio programado para ${alarma.disparaEl}" },
+                alarma.disparaEl,
+            )
+        }
+        onResult(alarma != null)
+    }
+
+    fun eliminarAlarmaRapida(id: Long) {
+        if (!esConserje()) return
+        AlarmasLocales.cancelar(app, id)
+        rutinasRepo.eliminarAlarma(id)
+    }
+
     /* ============ PAQUETES ============ */
 
     fun registrarPaquete(
         depto: String,
+        tipo: TipoPaquete,
+        destinatario: String,
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("registrarPaquete", onResult) {
-        backend.registrarPaquete(depto, remitente, descripcion, foto)
+        backend.registrarPaquete(depto, tipo, destinatario, remitente, descripcion, foto)
     }
+
+    fun confirmarRecepcionPaquete(id: Long, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("confirmarRecepcionPaquete", onResult) {
+            backend.confirmarRecepcionPaquete(id)
+        }
 
     fun entregarPaquete(id: Long, onResult: (Boolean) -> Unit) =
         ejecutarBooleano("entregarPaquete", onResult) { backend.entregarPaquete(id) }
@@ -218,10 +351,26 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         depto: String,
         motivo: String,
         tipo: TipoAcceso,
+        autorizadoPor: String,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("registrarVisita", onResult) {
-        backend.registrarVisita(visitante, depto, motivo, tipo)
+        backend.registrarVisita(visitante, depto, motivo, tipo, autorizadoPor)
     }
+
+    fun preRegistrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+        autorizadoPor: String,
+        programadoPara: String,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("preRegistrarVisita", onResult) {
+        backend.preRegistrarVisita(visitante, depto, motivo, tipo, autorizadoPor, programadoPara)
+    }
+
+    fun validarIngreso(id: Long, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("validarIngreso", onResult) { backend.validarIngreso(id) }
 
     fun marcarSalida(id: Long, onResult: (Boolean) -> Unit) =
         ejecutarBooleano("marcarSalida", onResult) { backend.marcarSalida(id) }
@@ -351,10 +500,11 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
     fun reportarIncidencia(
         titulo: String,
         ubicacion: String,
+        horaIncidencia: String,
         fotos: List<FotoIncidencia>,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("reportarIncidencia", onResult) {
-        backend.reportarIncidencia(titulo, ubicacion, fotos)
+        backend.reportarIncidencia(titulo, ubicacion, horaIncidencia, fotos)
     }
 
     fun agregarFotoIncidencia(
@@ -433,6 +583,25 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
     fun agregarFuncionPlantilla(texto: String, onResult: (Boolean) -> Unit) =
         ejecutarBooleano("agregarFuncionPlantilla", onResult) {
             backend.agregarFuncionPlantilla(texto)
+        }
+
+    fun agregarItemChecklist(registroId: Long, texto: String, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("agregarItemChecklist", onResult) {
+            backend.agregarItemChecklist(registroId, texto)
+        }
+
+    fun editarItemChecklist(
+        registroId: Long,
+        indice: Int,
+        texto: String,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("editarItemChecklist", onResult) {
+        backend.editarItemChecklist(registroId, indice, texto)
+    }
+
+    fun eliminarItemChecklist(registroId: Long, indice: Int, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("eliminarItemChecklist", onResult) {
+            backend.eliminarItemChecklist(registroId, indice)
         }
 
     /* ============ APOYO ============ */

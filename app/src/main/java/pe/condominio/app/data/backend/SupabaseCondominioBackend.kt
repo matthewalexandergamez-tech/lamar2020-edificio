@@ -257,6 +257,12 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val solicitudes = async { cargarSeguro("solicitudes_servicio") { supabase.postgrest.from("solicitudes_servicio").select { order("id", Order.DESCENDING) }.decodeList<SolicitudServicioDto>() } }
         val inventario = async { cargarSeguro("inventario") { supabase.postgrest.from("inventario").select { order("id", Order.DESCENDING) }.decodeList<InventarioDto>() } }
         val compras = async { cargarSeguro("compras") { supabase.postgrest.from("compras").select { order("id", Order.DESCENDING) }.decodeList<CompraDto>() } }
+        val integrantes = async {
+            cargarSeguro("integrantes") {
+                supabase.postgrest.from("integrantes").select { order("id", Order.ASCENDING) }
+                    .decodeList<IntegranteDto>()
+            }
+        }
         val plantilla = async {
             supabase.postgrest.from("checklist_plantilla").select { order("orden", Order.ASCENDING) }
                 .decodeList<ChecklistPlantillaDto>()
@@ -277,10 +283,26 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val fotosPreparadas = prepararFotos(fotos.await())
         val fotosReserva = reservaFotos.await().groupBy { it.reservaId }
         val itemsPorRegistro = items.await().groupBy { it.registroId }
+        val integrantesPorDepto = integrantes.await().groupBy { it.depto }.mapValues { (_, lista) ->
+            lista.map { dto ->
+                Integrante(
+                    id = dto.id,
+                    nombre = dto.nombre,
+                    rolParentesco = dto.rolParentesco,
+                    correo = dto.correo,
+                    telefono = dto.telefono,
+                    whatsapp = dto.whatsapp,
+                    foto = fotoDe(dto.fotoStoragePath, null),
+                    activo = dto.activo,
+                )
+            }
+        }
 
         _data.value = AppData(
             usuarios = perfiles.await().map { it.aUsuario() },
-            departamentos = departamentos.await().map { it.aDepartamento() },
+            departamentos = departamentos.await().map {
+                it.aDepartamento(integrantesPorDepto[it.numero].orEmpty())
+            },
             inquilinos = inquilinos.await().map { it.aInquilino() },
             paquetes = paquetes.await().map { dto ->
                 Paquete(
@@ -293,6 +315,13 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         ?: EstadoPaquete.RECIBIDO,
                     registradoPor = dto.registradoPorNombre,
                     foto = fotoDe(dto.fotoStoragePath, dto.fecha),
+                    tipo = TipoPaquete.entries.firstOrNull { e -> e.label == dto.tipo }
+                        ?: TipoPaquete.PAQUETE,
+                    destinatario = dto.destinatario,
+                    confirmadoPorResidente = dto.confirmadoPorResidente,
+                    fechaConfirmacion = dto.fechaConfirmacion?.let { Fechas.aFechaHoraVisible(it) },
+                    confirmadoPorNombre = dto.confirmadoPorNombre,
+                    entregadoEl = dto.entregadoEl?.let { Fechas.aFechaHoraVisible(it) },
                 )
             },
             visitas = visitas.await().map {
@@ -309,6 +338,9 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     horaIngreso = it.horaIngreso?.let { h -> Fechas.horaVisible(h) }.orEmpty(),
                     horaSalida = it.horaSalida?.let { h -> Fechas.horaVisible(h) },
                     registradoPor = it.registradoPorNombre,
+                    autorizadoPor = it.autorizadoPor,
+                    programadoPara = it.programadoPara?.let { p -> Fechas.aFechaHoraVisible(p) }.orEmpty(),
+                    registradoPorRol = it.registradoPorRol,
                 )
             },
             reservas = reservas.await().map { dto ->
@@ -362,6 +394,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         ?: EstadoIncidencia.ABIERTA,
                     fecha = Fechas.aFechaVisible(dto.fecha),
                     fotos = fotosPreparadas[dto.id].orEmpty(),
+                    horaIncidencia = dto.horaIncidencia,
                 )
             },
             medidores = medidores.await().map { dto ->
@@ -613,9 +646,75 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     recomendacionesConserjeria = departamento.recomendacionesConserjeria.trim(),
                 ),
             ) { select() }.decodeSingle<DepartamentoDto>()
+            sincronizarIntegrantes(usuario, numero, departamento.integrantes)
             registrarEvento("Padrón", "Actualizó la ficha del Depto. $numero")
             recargarSilencioso()
             true
+        }
+    }
+
+    /**
+     * Refleja la lista editada de integrantes del departamento en la tabla `integrantes`:
+     * inserta los nuevos (con su foto subida a Storage), actualiza los existentes y
+     * elimina los que ya no figuran en la ficha.
+     */
+    private suspend fun sincronizarIntegrantes(
+        usuario: Usuario,
+        depto: String,
+        integrantes: List<Integrante>,
+    ) {
+        val existentes = cargarSeguro("integrantes") {
+            supabase.postgrest.from("integrantes").select { filter { eq("depto", depto) } }
+                .decodeList<IntegranteDto>()
+        }
+        val idsExistentes = existentes.map { it.id }.toSet()
+        val conservados = mutableSetOf<Long>()
+
+        for (integrante in integrantes) {
+            val nombre = integrante.nombre.trim().ifBlank { continue }
+            val rol = integrante.rolParentesco.trim().ifBlank { "Propietario" }
+            val pathFoto = when {
+                integrante.foto == null -> null
+                !integrante.foto.storagePath.isNullOrBlank() -> integrante.foto.storagePath
+                else -> subirFotoPara(usuario, "integrantes/$depto", integrante.foto)
+            }
+
+            if (integrante.id != 0L && integrante.id in idsExistentes) {
+                conservados += integrante.id
+                supabase.postgrest.from("integrantes").update(
+                    {
+                        set("nombre", nombre)
+                        set("rol_parentesco", rol)
+                        set("correo", integrante.correo.trim())
+                        set("telefono", integrante.telefono.trim())
+                        set("whatsapp", integrante.whatsapp.trim())
+                        set("activo", integrante.activo)
+                        if (pathFoto != null) set("foto_storage_path", pathFoto)
+                        else setToNull("foto_storage_path")
+                    },
+                ) {
+                    select()
+                    filter { eq("id", integrante.id) }
+                }.decodeSingle<IntegranteDto>()
+            } else {
+                val insertado = supabase.postgrest.from("integrantes").insert(
+                    IntegranteInsert(
+                        depto = depto,
+                        nombre = nombre,
+                        rolParentesco = rol,
+                        correo = integrante.correo.trim(),
+                        telefono = integrante.telefono.trim(),
+                        whatsapp = integrante.whatsapp.trim(),
+                        fotoStoragePath = pathFoto,
+                        activo = integrante.activo,
+                    ),
+                ) { select() }.decodeSingle<IntegranteDto>()
+                conservados += insertado.id
+            }
+        }
+
+        for (id in idsExistentes - conservados) {
+            supabase.postgrest.from("integrantes").delete { filter { eq("id", id) } }
         }
     }
 
@@ -725,6 +824,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
     override suspend fun registrarPaquete(
         depto: String,
+        tipo: TipoPaquete,
+        destinatario: String,
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
@@ -733,7 +834,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         if (!usuario.rol.puedeGestionarPaquetes()) return false
         val deptoLimpio = depto.trim()
         val remLimpio = remitente.trim()
-        if (deptoLimpio.isBlank() || remLimpio.isBlank()) return false
+        val destinatarioLimpio = destinatario.trim()
+        if (deptoLimpio.isBlank() || remLimpio.isBlank() || destinatarioLimpio.isBlank()) return false
 
         return ejecutar("registrarPaquete") {
             val path = foto?.let { subirFotoPara(usuario, "paquetes", it) }
@@ -742,12 +844,40 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     depto = deptoLimpio,
                     remitente = remLimpio,
                     descripcion = descripcion.trim(),
+                    tipo = tipo.label,
+                    destinatario = destinatarioLimpio,
                     registradoPor = usuario.id,
                     registradoPorNombre = usuario.nombre,
                     fotoStoragePath = path,
                 ),
             ) { select() }.decodeSingle<PaqueteDto>()
-            registrarEvento("Paquete", "Registró paquete para Depto. $deptoLimpio ($remLimpio)")
+            registrarEvento(
+                "Paquete",
+                "Registró ${tipo.label.lowercase()} para Depto. $deptoLimpio ($remLimpio) · destinatario: $destinatarioLimpio",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /** El residente destinatario confirma la recepción de su paquete o correspondencia. */
+    override suspend fun confirmarRecepcionPaquete(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeConfirmarRecepcionPaquete()) return false
+        val paquete = _data.value.paquetes.firstOrNull { it.id == id } ?: return false
+        if (usuario.depto != paquete.depto) return false
+        if (paquete.confirmadoPorResidente) return true
+
+        return ejecutar("confirmarRecepcionPaquete") {
+            // RPC SECURITY DEFINER: valida en el servidor que el paquete sea del depto del residente.
+            supabase.postgrest.rpc(
+                "confirmar_recepcion_paquete",
+                buildJsonObject { put("p_id", id) },
+            )
+            registrarEvento(
+                "Paquete",
+                "El residente ${usuario.nombre} confirmó recepción del ${paquete.tipo.label.lowercase()} del Depto. ${paquete.depto}",
+            )
             recargarSilencioso()
             true
         }
@@ -761,7 +891,10 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
         return ejecutar("entregarPaquete") {
             supabase.postgrest.from("paquetes").update(
-                { set("estado", EstadoPaquete.ENTREGADO.label) },
+                {
+                    set("estado", EstadoPaquete.ENTREGADO.label)
+                    set("entregado_el", Fechas.ahoraIso())
+                },
             ) {
                 select()
                 filter { eq("id", id) }
@@ -782,6 +915,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         depto: String,
         motivo: String,
         tipo: TipoAcceso,
+        autorizadoPor: String,
     ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeRegistrarVisitas()) return false
@@ -800,9 +934,86 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     horaIngreso = Fechas.horaActualDb(),
                     registradoPor = usuario.id,
                     registradoPorNombre = usuario.nombre,
+                    autorizadoPor = autorizadoPor.trim(),
+                    registradoPorRol = usuario.rol.label,
                 ),
             ) { select() }.decodeSingle<VisitaDto>()
-            registrarEvento("Acceso", "Ingreso de $nombre (${tipo.label}) al Depto. $deptoLimpio")
+            registrarEvento(
+                "Acceso",
+                "Ingreso de $nombre (${tipo.label}) al Depto. $deptoLimpio" +
+                    if (autorizadoPor.isNotBlank()) " · autoriza ${autorizadoPor.trim()}" else "",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /** Propietario/inquilino (o staff) pre-registra una visita o servicio programado. */
+    override suspend fun preRegistrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+        autorizadoPor: String,
+        programadoPara: String,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedePreRegistrarVisitas()) return false
+        val nombre = visitante.trim()
+        val autoriza = autorizadoPor.trim()
+        if (nombre.isBlank() || autoriza.isBlank() || programadoPara.isBlank()) return false
+        val deptoFinal = if (usuario.rol.veTodoElEdificio()) {
+            depto.trim().ifBlank { return false }
+        } else {
+            usuario.depto ?: return false
+        }
+        val programadoIso = Fechas.parseFechaHora(programadoPara)?.toString()
+            ?: return false
+
+        return ejecutar("preRegistrarVisita") {
+            // RPC SECURITY DEFINER: permite a propietarios/inquilinos programar visitas de su depto
+            // aunque la RLS de visitas reserve la inserción directa al staff.
+            supabase.postgrest.rpc(
+                "pre_registrar_visita",
+                buildJsonObject {
+                    put("p_visitante", nombre)
+                    put("p_depto", deptoFinal)
+                    put("p_motivo", motivo.trim())
+                    put("p_tipo", tipo.label)
+                    put("p_autorizado_por", autoriza)
+                    put("p_programado_para", programadoIso)
+                },
+            )
+            registrarEvento(
+                "Acceso",
+                "Pre-registró ${tipo.label.lowercase()} programado: $nombre · Depto. $deptoFinal · $programadoPara (autoriza $autoriza)",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /** El conserje valida el ingreso de una visita pre-registrada. */
+    override suspend fun validarIngreso(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeValidarIngreso()) return false
+        val visita = _data.value.visitas.firstOrNull { it.id == id } ?: return false
+        if (visita.estado != EstadoAcceso.PROGRAMADO) return false
+
+        return ejecutar("validarIngreso") {
+            supabase.postgrest.from("visitas").update(
+                {
+                    set("estado", EstadoAcceso.EN_EDIFICIO.label)
+                    set("hora_ingreso", Fechas.horaActualDb())
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<VisitaDto>()
+            registrarEvento(
+                "Acceso",
+                "Validó ingreso de ${visita.visitante} (${visita.tipo.label}) al Depto. ${visita.depto}",
+            )
             recargarSilencioso()
             true
         }
@@ -1026,11 +1237,13 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
     override suspend fun reportarIncidencia(
         titulo: String,
         ubicacion: String,
+        horaIncidencia: String,
         fotos: List<FotoIncidencia>,
     ): Boolean {
         val usuario = _sesion.value ?: return false
         val tituloLimpio = titulo.trim().ifBlank { return false }
         val lugar = ubicacion.trim().ifBlank { "Común" }
+        val horaLimpia = horaIncidencia.trim().ifBlank { return false }
 
         return ejecutar("reportarIncidencia") {
             val incidencia = supabase.postgrest.from("incidencias").insert(
@@ -1039,6 +1252,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     depto = lugar,
                     reportadoPor = usuario.id,
                     reportadoPorNombre = usuario.nombre,
+                    horaIncidencia = horaLimpia,
                 ),
             ) { select() }.decodeSingle<IncidenciaDto>()
 
@@ -1052,7 +1266,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 if (subidas > 0) append(" con $subidas foto(s)")
                 if (fallidas > 0) append(" ($fallidas foto(s) no se pudieron subir)")
             }
-            registrarEvento("Incidencia", "Reportó incidencia: $tituloLimpio ($lugar)$sufijo")
+            registrarEvento("Incidencia", "Reportó incidencia: $tituloLimpio ($lugar) a las $horaLimpia$sufijo")
             recargarSilencioso()
             true
         }
@@ -1668,6 +1882,65 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
     }
 
+    override suspend fun agregarItemChecklist(registroId: Long, texto: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeVerChecklist()) return false
+        val registro = _data.value.checklistRegistros.firstOrNull { it.id == registroId } ?: return false
+        val limpio = texto.trim().ifBlank { return false }
+
+        return ejecutar("agregarItemChecklist") {
+            supabase.postgrest.from("checklist_items").insert(
+                ChecklistItemInsert(
+                    registroId = registroId,
+                    texto = limpio,
+                    orden = registro.items.size + 1,
+                ),
+            ) { select() }.decodeSingle<ChecklistItemDto>()
+            registrarEvento("Checklist", "Agregó tarea al turno ${registro.turno.label}: $limpio")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun editarItemChecklist(registroId: Long, indice: Int, texto: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeVerChecklist()) return false
+        val registro = _data.value.checklistRegistros.firstOrNull { it.id == registroId } ?: return false
+        val item = registro.items.getOrNull(indice) ?: return false
+        if (item.id == 0L) return false
+        val limpio = texto.trim().ifBlank { return false }
+
+        return ejecutar("editarItemChecklist") {
+            supabase.postgrest.from("checklist_items").update(
+                { set("texto", limpio) },
+            ) {
+                select()
+                filter { eq("id", item.id) }
+            }.decodeSingle<ChecklistItemDto>()
+            registrarEvento(
+                "Checklist",
+                "Editó tarea del turno ${registro.turno.label}: \"${item.texto}\" → \"$limpio\"",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun eliminarItemChecklist(registroId: Long, indice: Int): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeVerChecklist()) return false
+        val registro = _data.value.checklistRegistros.firstOrNull { it.id == registroId } ?: return false
+        val item = registro.items.getOrNull(indice) ?: return false
+        if (item.id == 0L) return false
+
+        return ejecutar("eliminarItemChecklist") {
+            supabase.postgrest.from("checklist_items").delete { filter { eq("id", item.id) } }
+            registrarEvento("Checklist", "Quitó tarea del turno ${registro.turno.label}: ${item.texto}")
+            recargarSilencioso()
+            true
+        }
+    }
+
     /* ============ APOYO ============ */
 
     private suspend fun registrarEvento(tipo: String, detalle: String) {
@@ -1704,20 +1977,22 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         depto = depto,
     )
 
-    private fun DepartamentoDto.aDepartamento(): Departamento = Departamento(
-        numero = numero,
-        propietario = propietario,
-        ocupado = ocupado,
-        correo = correo,
-        telefono = telefono,
-        whatsapp = whatsapp,
-        estacionamientos = estacionamientos,
-        numerosEstacionamiento = numerosEstacionamiento,
-        mascotas = mascotas,
-        contactoEmergencia = contactoEmergencia,
-        infoAdicional = infoAdicional,
-        recomendacionesConserjeria = recomendacionesConserjeria,
-    )
+    private fun DepartamentoDto.aDepartamento(integrantes: List<Integrante> = emptyList()): Departamento =
+        Departamento(
+            numero = numero,
+            propietario = propietario,
+            ocupado = ocupado,
+            correo = correo,
+            telefono = telefono,
+            whatsapp = whatsapp,
+            estacionamientos = estacionamientos,
+            numerosEstacionamiento = numerosEstacionamiento,
+            mascotas = mascotas,
+            contactoEmergencia = contactoEmergencia,
+            infoAdicional = infoAdicional,
+            recomendacionesConserjeria = recomendacionesConserjeria,
+            integrantes = integrantes,
+        )
 
     private fun InquilinoDto.aInquilino(): Inquilino = Inquilino(
         id = id,

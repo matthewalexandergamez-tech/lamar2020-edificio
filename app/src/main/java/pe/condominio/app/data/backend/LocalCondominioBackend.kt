@@ -16,6 +16,7 @@ import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
 import pe.condominio.app.data.model.Medidor
 import pe.condominio.app.data.model.TipoAcceso
+import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.repository.CondominioRepository
@@ -57,10 +58,15 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
 
     override suspend fun registrarPaquete(
         depto: String,
+        tipo: TipoPaquete,
+        destinatario: String,
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
-    ): Boolean = repo.registrarPaquete(depto, remitente, descripcion, foto)
+    ): Boolean = repo.registrarPaquete(depto, tipo, destinatario, remitente, descripcion, foto)
+
+    override suspend fun confirmarRecepcionPaquete(id: Long): Boolean =
+        repo.confirmarRecepcionPaquete(id)
 
     override suspend fun entregarPaquete(id: Long): Boolean = repo.entregarPaquete(id)
 
@@ -69,7 +75,19 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
         depto: String,
         motivo: String,
         tipo: TipoAcceso,
-    ): Boolean = repo.registrarVisita(visitante, depto, motivo, tipo)
+        autorizadoPor: String,
+    ): Boolean = repo.registrarVisita(visitante, depto, motivo, tipo, autorizadoPor)
+
+    override suspend fun preRegistrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+        autorizadoPor: String,
+        programadoPara: String,
+    ): Boolean = repo.preRegistrarVisita(visitante, depto, motivo, tipo, autorizadoPor, programadoPara)
+
+    override suspend fun validarIngreso(id: Long): Boolean = repo.validarIngreso(id)
 
     override suspend fun marcarSalida(id: Long): Boolean = repo.marcarSalida(id)
 
@@ -103,8 +121,9 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
     override suspend fun reportarIncidencia(
         titulo: String,
         ubicacion: String,
+        horaIncidencia: String,
         fotos: List<FotoIncidencia>,
-    ): Boolean = repo.reportarIncidencia(titulo, ubicacion, fotos)
+    ): Boolean = repo.reportarIncidencia(titulo, ubicacion, horaIncidencia, fotos)
 
     override suspend fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean =
         repo.agregarFotoIncidencia(id, foto)
@@ -158,4 +177,13 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
 
     override suspend fun agregarFuncionPlantilla(texto: String): Boolean =
         repo.agregarFuncionPlantilla(texto)
+
+    override suspend fun agregarItemChecklist(registroId: Long, texto: String): Boolean =
+        repo.agregarItemChecklist(registroId, texto)
+
+    override suspend fun editarItemChecklist(registroId: Long, indice: Int, texto: String): Boolean =
+        repo.editarItemChecklist(registroId, indice, texto)
+
+    override suspend fun eliminarItemChecklist(registroId: Long, indice: Int): Boolean =
+        repo.eliminarItemChecklist(registroId, indice)
 }

@@ -39,12 +39,14 @@ import pe.condominio.app.data.model.SolicitudServicio
 import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoCompra
 import pe.condominio.app.data.model.TipoMedidor
+import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
 import pe.condominio.app.domain.fotoVencida
 import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.puedeConfirmarReservas
+import pe.condominio.app.domain.puedeConfirmarRecepcionPaquete
 import pe.condominio.app.domain.puedeCrearUsuarios
 import pe.condominio.app.domain.puedeEditarPlantilla
 import pe.condominio.app.domain.puedeGestionarCompras
@@ -57,9 +59,11 @@ import pe.condominio.app.domain.puedePublicarAnuncios
 import pe.condominio.app.domain.puedePublicarMedidores
 import pe.condominio.app.domain.puedeRegistrarEntregaReserva
 import pe.condominio.app.domain.puedeRegistrarMedidores
+import pe.condominio.app.domain.puedePreRegistrarVisitas
 import pe.condominio.app.domain.puedeRegistrarReembolso
 import pe.condominio.app.domain.puedeRegistrarVisitas
 import pe.condominio.app.domain.puedeResolverIncidencias
+import pe.condominio.app.domain.puedeValidarIngreso
 import pe.condominio.app.domain.puedeSolicitarServicios
 import pe.condominio.app.domain.puedeVerChecklist
 import pe.condominio.app.domain.vigente
@@ -191,7 +195,12 @@ class CondominioRepository(context: Context) {
         val numero = departamento.numero.trim().ifBlank { return false }
 
         val existente = _data.value.departamentos.firstOrNull { it.numero == numero }
-        val ficha = departamento.copy(numero = numero)
+        val ficha = departamento.copy(
+            numero = numero,
+            integrantes = departamento.integrantes.map { integrante ->
+                if (integrante.id == 0L) integrante.copy(id = nextId()) else integrante
+            },
+        )
         actualizar { datos ->
             val lista = if (existente == null) {
                 datos.departamentos + ficha
@@ -340,6 +349,8 @@ class CondominioRepository(context: Context) {
 
     fun registrarPaquete(
         depto: String,
+        tipo: TipoPaquete,
+        destinatario: String,
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia? = null,
@@ -347,6 +358,7 @@ class CondominioRepository(context: Context) {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeGestionarPaquetes()) return false
         val deptoLimpio = depto.trim().ifBlank { return false }
+        val destinatarioLimpio = destinatario.trim().ifBlank { return false }
         val remLimpio = remitente.trim().ifBlank { return false }
         val descLimpia = descripcion.trim()
 
@@ -359,9 +371,41 @@ class CondominioRepository(context: Context) {
             estado = EstadoPaquete.RECIBIDO,
             registradoPor = usuario.nombre,
             foto = foto,
+            tipo = tipo,
+            destinatario = destinatarioLimpio,
         )
         actualizar { it.copy(paquetes = it.paquetes + paquete) }
-        registrarEvento("Paquete", "Registró paquete para Depto. $deptoLimpio ($remLimpio)")
+        registrarEvento(
+            "Paquete",
+            "Registró ${tipo.label.lowercase()} para Depto. $deptoLimpio ($remLimpio) · destinatario: $destinatarioLimpio",
+        )
+        persistir()
+        return true
+    }
+
+    /** El propietario/inquilino destinatario confirma que recibió su paquete. */
+    fun confirmarRecepcionPaquete(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeConfirmarRecepcionPaquete()) return false
+        val paquete = _data.value.paquetes.firstOrNull { it.id == id } ?: return false
+        if (usuario.depto != paquete.depto) return false
+        if (paquete.confirmadoPorResidente) return true
+
+        actualizar { datos ->
+            datos.copy(
+                paquetes = datos.paquetes.map {
+                    if (it.id == id) it.copy(
+                        confirmadoPorResidente = true,
+                        fechaConfirmacion = Fechas.ahora(),
+                        confirmadoPorNombre = usuario.nombre,
+                    ) else it
+                },
+            )
+        }
+        registrarEvento(
+            "Paquete",
+            "El residente ${usuario.nombre} confirmó recepción del ${paquete.tipo.label.lowercase()} del Depto. ${paquete.depto}",
+        )
         persistir()
         return true
     }
@@ -375,7 +419,10 @@ class CondominioRepository(context: Context) {
         actualizar { datos ->
             datos.copy(
                 paquetes = datos.paquetes.map {
-                    if (it.id == id) it.copy(estado = EstadoPaquete.ENTREGADO) else it
+                    if (it.id == id) it.copy(
+                        estado = EstadoPaquete.ENTREGADO,
+                        entregadoEl = Fechas.ahora(),
+                    ) else it
                 },
             )
         }
@@ -391,6 +438,7 @@ class CondominioRepository(context: Context) {
         depto: String,
         motivo: String,
         tipo: TipoAcceso = TipoAcceso.VISITA_RESIDENTE,
+        autorizadoPor: String = "",
     ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeRegistrarVisitas()) return false
@@ -407,9 +455,82 @@ class CondominioRepository(context: Context) {
             estado = EstadoAcceso.EN_EDIFICIO,
             horaIngreso = Fechas.horaActual(),
             registradoPor = usuario.nombre,
+            autorizadoPor = autorizadoPor.trim(),
+            registradoPorRol = usuario.rol.label,
         )
         actualizar { it.copy(visitas = it.visitas + visita) }
         registrarEvento("Acceso", "Ingreso de $nombre (${tipo.label}) al Depto. $deptoLimpio")
+        persistir()
+        return true
+    }
+
+    /** Propietario/inquilino (o staff) pre-registra una visita o servicio programado. */
+    fun preRegistrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+        autorizadoPor: String,
+        programadoPara: String,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedePreRegistrarVisitas()) return false
+        val nombre = visitante.trim().ifBlank { return false }
+        val deptoFinal = if (usuario.rol.veTodoElEdificio()) {
+            depto.trim().ifBlank { return false }
+        } else {
+            usuario.depto ?: return false
+        }
+        val autoriza = autorizadoPor.trim().ifBlank { return false }
+        val programado = programadoPara.trim().ifBlank { return false }
+        if (usuario.rol == Rol.PROPIETARIO || usuario.rol == Rol.INQUILINO) {
+            if (deptoFinal != usuario.depto) return false
+        }
+
+        val visita = Visita(
+            id = nextId(),
+            visitante = nombre,
+            depto = deptoFinal,
+            motivo = motivo.trim(),
+            fecha = programado,
+            tipo = tipo,
+            estado = EstadoAcceso.PROGRAMADO,
+            horaIngreso = "",
+            registradoPor = usuario.nombre,
+            autorizadoPor = autoriza,
+            programadoPara = programado,
+            registradoPorRol = usuario.rol.label,
+        )
+        actualizar { it.copy(visitas = it.visitas + visita) }
+        registrarEvento(
+            "Acceso",
+            "Pre-registró ${tipo.label.lowercase()} programado: $nombre · Depto. $deptoFinal · $programado (autoriza $autoriza)",
+        )
+        persistir()
+        return true
+    }
+
+    /** El conserje valida el ingreso de una visita pre-registrada. */
+    fun validarIngreso(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeValidarIngreso()) return false
+        val visita = _data.value.visitas.firstOrNull { it.id == id } ?: return false
+        if (visita.estado != EstadoAcceso.PROGRAMADO) return false
+
+        actualizar { datos ->
+            datos.copy(
+                visitas = datos.visitas.map {
+                    if (it.id == id) it.copy(
+                        estado = EstadoAcceso.EN_EDIFICIO,
+                        horaIngreso = Fechas.horaActual(),
+                    ) else it
+                },
+            )
+        }
+        registrarEvento(
+            "Acceso",
+            "Validó ingreso de ${visita.visitante} (${visita.tipo.label}) al Depto. ${visita.depto}",
+        )
         persistir()
         return true
     }
@@ -449,6 +570,7 @@ class CondominioRepository(context: Context) {
             else -> depto.trim().ifBlank { return false }
         }
         if (area.isBlank() || fecha.isBlank() || horaInicio.isBlank() || horaFin.isBlank()) return false
+        if (area.trim() !in Catalogos.areasComunes) return false
         if (horaFin <= horaInicio) return false
 
         val reserva = Reserva(
@@ -592,10 +714,16 @@ class CondominioRepository(context: Context) {
 
     /* ============ INCIDENCIAS Y FOTOS ============ */
 
-    fun reportarIncidencia(titulo: String, ubicacion: String, fotos: List<FotoIncidencia>): Boolean {
+    fun reportarIncidencia(
+        titulo: String,
+        ubicacion: String,
+        horaIncidencia: String,
+        fotos: List<FotoIncidencia>,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         val tituloLimpio = titulo.trim().ifBlank { return false }
         val lugar = ubicacion.trim().ifBlank { "Común" }
+        val horaLimpia = horaIncidencia.trim().ifBlank { return false }
 
         val incidencia = Incidencia(
             id = nextId(),
@@ -604,10 +732,11 @@ class CondominioRepository(context: Context) {
             estado = EstadoIncidencia.ABIERTA,
             fecha = Fechas.hoy(),
             fotos = fotos.toList(),
+            horaIncidencia = horaLimpia,
         )
         actualizar { it.copy(incidencias = it.incidencias + incidencia) }
         val sufijo = if (fotos.isNotEmpty()) " con ${fotos.size} foto(s)" else ""
-        registrarEvento("Incidencia", "Reportó incidencia: $tituloLimpio ($lugar)$sufijo")
+        registrarEvento("Incidencia", "Reportó incidencia: $tituloLimpio ($lugar) a las $horaLimpia$sufijo")
         persistir()
         return true
     }
@@ -950,7 +1079,7 @@ class CondominioRepository(context: Context) {
             fecha = fechaLimpia,
             turno = turno,
             encargado = usuario.nombre,
-            items = _data.value.checklistPlantilla.map { ChecklistItem(texto = it) },
+            items = _data.value.checklistPlantilla.map { ChecklistItem(texto = it, id = nextId()) },
             nota = "",
             estado = EstadoChecklist.EN_CURSO,
             creado = Fechas.ahora(),
@@ -1053,6 +1182,71 @@ class CondominioRepository(context: Context) {
         return true
     }
 
+    /** Agrega un ítem al turno actual (permitido incluso si el turno ya fue finalizado). */
+    fun agregarItemChecklist(registroId: Long, texto: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeVerChecklist()) return false
+        val registro = _data.value.checklistRegistros.firstOrNull { it.id == registroId } ?: return false
+        val limpio = texto.trim().ifBlank { return false }
+
+        val nuevo = ChecklistItem(texto = limpio, hecho = false, id = nextId())
+        actualizar { datos ->
+            datos.copy(
+                checklistRegistros = datos.checklistRegistros.map {
+                    if (it.id == registroId) it.copy(items = it.items + nuevo) else it
+                },
+            )
+        }
+        registrarEvento("Checklist", "Agregó tarea al turno ${registro.turno.label}: $limpio")
+        persistir()
+        return true
+    }
+
+    /** Edita el texto de un ítem del turno, en cualquier momento. */
+    fun editarItemChecklist(registroId: Long, indice: Int, texto: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeVerChecklist()) return false
+        val registro = _data.value.checklistRegistros.firstOrNull { it.id == registroId } ?: return false
+        val limpio = texto.trim().ifBlank { return false }
+        val item = registro.items.getOrNull(indice) ?: return false
+
+        actualizar { datos ->
+            datos.copy(
+                checklistRegistros = datos.checklistRegistros.map { actual ->
+                    if (actual.id != registroId) actual
+                    else actual.copy(
+                        items = actual.items.mapIndexed { i, original ->
+                            if (i == indice) original.copy(texto = limpio) else original
+                        },
+                    )
+                },
+            )
+        }
+        registrarEvento("Checklist", "Editó tarea del turno ${registro.turno.label}: \"${item.texto}\" → \"$limpio\"")
+        persistir()
+        return true
+    }
+
+    /** Quita un ítem del turno, en cualquier momento. */
+    fun eliminarItemChecklist(registroId: Long, indice: Int): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeVerChecklist()) return false
+        val registro = _data.value.checklistRegistros.firstOrNull { it.id == registroId } ?: return false
+        val item = registro.items.getOrNull(indice) ?: return false
+
+        actualizar { datos ->
+            datos.copy(
+                checklistRegistros = datos.checklistRegistros.map { actual ->
+                    if (actual.id != registroId) actual
+                    else actual.copy(items = actual.items.filterIndexed { i, _ -> i != indice })
+                },
+            )
+        }
+        registrarEvento("Checklist", "Quitó tarea del turno ${registro.turno.label}: ${item.texto}")
+        persistir()
+        return true
+    }
+
     /* ============ INTERNOS ============ */
 
     private fun actualizar(transformacion: (AppData) -> AppData) {
@@ -1132,6 +1326,8 @@ class CondominioRepository(context: Context) {
         datos.compras.maxOfOrNull { it.id },
         datos.inquilinos.maxOfOrNull { it.id },
         datos.checklistRegistros.maxOfOrNull { it.id },
+        datos.departamentos.flatMap { it.integrantes }.maxOfOrNull { it.id },
+        datos.checklistRegistros.flatMap { it.items }.maxOfOrNull { it.id },
         datos.eventos.maxOfOrNull { it.id },
     ).maxOrNull() ?: 0L
 }

@@ -32,6 +32,16 @@ enum class EstadoPaquete(val label: String) {
     ENTREGADO("Entregado"),
 }
 
+/** Tipo obligatorio de cada envío recibido en conserjería. */
+@Serializable
+enum class TipoPaquete(val label: String) {
+    @SerialName("Paquete")
+    PAQUETE("Paquete"),
+
+    @SerialName("Correspondencia")
+    CORRESPONDENCIA("Correspondencia"),
+}
+
 /** Tipo de acceso: visita de un residente o servicio/técnico (limpieza, proveedor, mudanza). */
 @Serializable
 enum class TipoAcceso(val label: String) {
@@ -45,6 +55,9 @@ enum class TipoAcceso(val label: String) {
 /** Estado del control de accesos con hora de ingreso y salida. */
 @Serializable
 enum class EstadoAcceso(val label: String) {
+    @SerialName("Programado")
+    PROGRAMADO("Programado"),
+
     @SerialName("En edificio")
     EN_EDIFICIO("En edificio"),
 
@@ -230,6 +243,22 @@ data class Usuario(
     val depto: String? = null,
 )
 
+/**
+ * Integrante del departamento (propietario, cónyuge, hijos, familiares, etc.).
+ * Un mismo departamento puede tener 2, 3, 4 o más integrantes, cada uno con su foto de perfil.
+ */
+@Serializable
+data class Integrante(
+    val id: Long = 0L,
+    val nombre: String,
+    val rolParentesco: String = "Propietario",
+    val correo: String = "",
+    val telefono: String = "",
+    val whatsapp: String = "",
+    val foto: FotoIncidencia? = null,
+    val activo: Boolean = true,
+)
+
 /** Ficha completa del padrón de residentes. */
 @Serializable
 data class Departamento(
@@ -245,6 +274,8 @@ data class Departamento(
     val contactoEmergencia: String = "",
     val infoAdicional: String = "",
     val recomendacionesConserjeria: String = "",
+    /** Múltiples integrantes / propietarios del departamento. */
+    val integrantes: List<Integrante> = emptyList(),
 )
 
 /** Inquilino temporal delegado por el propietario (o por el admin en su propio depto.). */
@@ -276,6 +307,15 @@ data class Paquete(
     val estado: EstadoPaquete = EstadoPaquete.RECIBIDO,
     val registradoPor: String,
     val foto: FotoIncidencia? = null,
+    val tipo: TipoPaquete = TipoPaquete.PAQUETE,
+    /** Integrante / inquilino destinatario dentro del departamento. */
+    val destinatario: String = "",
+    /** El residente confirmó la recepción del paquete. */
+    val confirmadoPorResidente: Boolean = false,
+    val fechaConfirmacion: String? = null,
+    val confirmadoPorNombre: String = "",
+    /** Marca de tiempo de la entrega física realizada por conserjería. */
+    val entregadoEl: String? = null,
 )
 
 @Serializable
@@ -290,6 +330,11 @@ data class Visita(
     val horaIngreso: String = "",
     val horaSalida: String? = null,
     val registradoPor: String = "",
+    /** Integrante que autorizó o solicitó la visita. */
+    val autorizadoPor: String = "",
+    /** Fecha/hora esperada cuando la visita fue pre-registrada por un residente. */
+    val programadoPara: String = "",
+    val registradoPorRol: String = "",
 )
 
 @Serializable
@@ -349,6 +394,8 @@ data class Incidencia(
     val estado: EstadoIncidencia = EstadoIncidencia.ABIERTA,
     val fecha: String,
     val fotos: List<FotoIncidencia> = emptyList(),
+    /** Hora del evento (obligatoria, autocompletada y editable). */
+    val horaIncidencia: String = "",
 )
 
 @Serializable
@@ -487,10 +534,66 @@ data class RutinaRegistro(
     val fin: String = "",
 )
 
+/** Trabajo particular realizado por el conserje (registro 100 % local, en soles). */
+@Serializable
+data class TrabajoAdicional(
+    val id: Long,
+    val descripcion: String,
+    val deptoCliente: String = "",
+    val fecha: String = "",
+    val notas: String = "",
+    val monto: Double = 0.0,
+    val creado: String = "",
+)
+
+/** Categoría del cronograma preventivo del edificio. */
+@Serializable
+enum class TipoMantenimiento(val label: String) {
+    @SerialName("Piscina")
+    PISCINA("Piscina"),
+
+    @SerialName("Bombas de agua")
+    BOMBAS_AGUA("Bombas de agua"),
+
+    @SerialName("Otro equipo")
+    OTRO("Otro equipo"),
+}
+
+/** Cronograma preventivo recurrente (piscina verano/invierno, bombas anual, etc.). */
+@Serializable
+data class MantenimientoProgramado(
+    val id: Long,
+    val equipo: String,
+    val tipo: TipoMantenimiento = TipoMantenimiento.OTRO,
+    /** Cada cuántos días toca el servicio (p. ej. 15 verano, 30 invierno, 365 bombas). */
+    val frecuenciaDias: Int = 30,
+    /** Fecha AAAA-MM-DD del último servicio o del próximo si es nuevo. */
+    val ultimoServicio: String = "",
+    val proximoServicio: String = "",
+    val notas: String = "",
+    val activo: Boolean = true,
+    val creado: String = "",
+)
+
+/** Alarma rápida (llave de paso de agua / cisterna) que dispara una notificación local. */
+@Serializable
+data class AlarmaRapida(
+    val id: Long,
+    val titulo: String,
+    val descripcion: String = "",
+    /** Momento del disparo "yyyy-MM-dd HH:mm". */
+    val disparaEl: String,
+    val creada: String = "",
+    val activa: Boolean = true,
+)
+
 @Serializable
 data class ConserjePrivadoData(
     val tareas: List<RutinaTarea> = emptyList(),
     val historial: List<RutinaRegistro> = emptyList(),
+    val trabajos: List<TrabajoAdicional> = emptyList(),
+    val mantenimientos: List<MantenimientoProgramado> = emptyList(),
+    val alarmas: List<AlarmaRapida> = emptyList(),
 )
 
 /** Base de datos local completa del prototipo. */
@@ -518,11 +621,18 @@ data class AppData(
 object Catalogos {
     const val SIN_DEPTO = "—"
 
+    /** Catálogo de reservas limitado exclusivamente a Parrilla / Azotea. */
     val areasComunes = listOf(
         "Parrilla / Azotea",
-        "Salón Social",
-        "Sala de usos múltiples",
-        "Gimnasio",
+    )
+
+    val rolesIntegrante = listOf(
+        "Propietario",
+        "Cónyuge",
+        "Hijo/a",
+        "Familiar",
+        "Inquilino",
+        "Otro",
     )
 
     val categoriasGasto = listOf(

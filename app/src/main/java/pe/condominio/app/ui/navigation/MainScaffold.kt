@@ -67,11 +67,13 @@ import pe.condominio.app.ui.screens.DirectorioScreen
 import pe.condominio.app.ui.screens.GastosScreen
 import pe.condominio.app.ui.screens.IncidenciasScreen
 import pe.condominio.app.ui.screens.InventarioScreen
+import pe.condominio.app.ui.screens.MantenimientosScreen
 import pe.condominio.app.ui.screens.MedidoresScreen
 import pe.condominio.app.ui.screens.PadronScreen
 import pe.condominio.app.ui.screens.PaquetesScreen
 import pe.condominio.app.ui.screens.ReservasScreen
 import pe.condominio.app.ui.screens.RutinasScreen
+import pe.condominio.app.ui.screens.TrabajosAdicionalesScreen
 import pe.condominio.app.ui.screens.VisitasScreen
 import pe.condominio.app.ui.theme.AzulNoche
 import pe.condominio.app.ui.theme.AzulNocheClaro
@@ -229,6 +231,12 @@ fun MainScaffold(
                 }
                 composable(AppDestination.RUTINAS.route) {
                     RutinasScreen(viewModel = viewModel, sesion = sesion)
+                }
+                composable(AppDestination.TRABAJOS_ADICIONALES.route) {
+                    TrabajosAdicionalesScreen(viewModel = viewModel, sesion = sesion)
+                }
+                composable(AppDestination.MANTENIMIENTOS.route) {
+                    MantenimientosScreen(viewModel = viewModel, sesion = sesion)
                 }
             }
         }

@@ -103,7 +103,27 @@ object SeedData {
         )
 
         val ocupados = setOf("101", "102", "103", "104", "201", "202", "203", "204", "301", "302")
+        val integrantesDemo = mapOf(
+            "101" to listOf(
+                Triple("María Torres", "Propietario", "987 654 321"),
+                Triple("Pedro Torres", "Cónyuge", "999 111 222"),
+                Triple("Camila Torres", "Hijo/a", "999 111 333"),
+            ),
+            "102" to listOf(
+                Triple("Carlos Ruiz", "Propietario", "987 111 222"),
+                Triple("Ana Ruiz", "Cónyuge", "999 333 444"),
+            ),
+            "103" to listOf(
+                Triple("Rosa Mendoza", "Propietario", "987 222 333"),
+                Triple("Luis Mendoza", "Familiar", "999 555 666"),
+                Triple("Sofía Mendoza", "Hijo/a", "999 555 777"),
+            ),
+        )
+        var integranteId = 1000L
         val departamentos = fichas.map { ficha ->
+            val miembros = integrantesDemo[ficha.numero] ?: listOf(
+                Triple(ficha.propietario, "Propietario", ficha.telefono),
+            )
             Departamento(
                 numero = ficha.numero,
                 propietario = ficha.propietario,
@@ -117,6 +137,18 @@ object SeedData {
                 contactoEmergencia = ficha.contactoEmergencia,
                 infoAdicional = ficha.infoAdicional,
                 recomendacionesConserjeria = ficha.recomendaciones,
+                integrantes = miembros.mapIndexed { indice, (nombre, rol, telefono) ->
+                    integranteId += 1
+                    pe.condominio.app.data.model.Integrante(
+                        id = integranteId,
+                        nombre = nombre,
+                        rolParentesco = rol,
+                        correo = if (indice == 0) ficha.correo else "",
+                        telefono = telefono,
+                        whatsapp = telefono,
+                        activo = true,
+                    )
+                },
             )
         }
 
@@ -147,6 +179,8 @@ object SeedData {
                 fecha = "$hoy 09:30",
                 estado = EstadoPaquete.RECIBIDO,
                 registradoPor = "Juan Conserje",
+                tipo = pe.condominio.app.data.model.TipoPaquete.PAQUETE,
+                destinatario = "María Torres",
             ),
             Paquete(
                 id = 2,
@@ -156,6 +190,9 @@ object SeedData {
                 fecha = "$ayer 16:10",
                 estado = EstadoPaquete.ENTREGADO,
                 registradoPor = "Juan Conserje",
+                tipo = pe.condominio.app.data.model.TipoPaquete.CORRESPONDENCIA,
+                destinatario = "Carlos Ruiz",
+                entregadoEl = "$ayer 16:45",
             ),
         )
 
@@ -170,6 +207,8 @@ object SeedData {
                 estado = EstadoAcceso.EN_EDIFICIO,
                 horaIngreso = "18:00",
                 registradoPor = "Juan Conserje",
+                autorizadoPor = "Elena Paredes",
+                registradoPorRol = "conserje",
             ),
             Visita(
                 id = 2,
@@ -182,6 +221,21 @@ object SeedData {
                 horaIngreso = "10:00",
                 horaSalida = "12:30",
                 registradoPor = "Juan Conserje",
+                autorizadoPor = "Ana Ruiz",
+                registradoPorRol = "conserje",
+            ),
+            Visita(
+                id = 3,
+                visitante = "Delivery de farmacia",
+                depto = "101",
+                motivo = "Entrega de medicinas",
+                fecha = "$hoy 20:00",
+                tipo = TipoAcceso.VISITA_RESIDENTE,
+                estado = EstadoAcceso.PROGRAMADO,
+                programadoPara = "$hoy 20:00",
+                registradoPor = "María Torres",
+                autorizadoPor = "María Torres",
+                registradoPorRol = "propietario",
             ),
         )
 
@@ -198,7 +252,7 @@ object SeedData {
             ),
             Reserva(
                 id = 2,
-                area = "Salón Social",
+                area = "Parrilla / Azotea",
                 depto = "201",
                 fecha = Fechas.hoyMasDias(-3),
                 hora = "15:00",
@@ -252,6 +306,7 @@ object SeedData {
                 depto = "Común",
                 estado = EstadoIncidencia.ABIERTA,
                 fecha = hoy,
+                horaIncidencia = "09:15",
             ),
         )
 

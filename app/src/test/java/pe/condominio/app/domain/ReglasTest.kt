@@ -36,13 +36,21 @@ class ReglasTest {
     fun `matriz de permisos por rol`() {
         assertTrue(admin.rol.puedeVerBitacora())
         assertTrue(admin.rol.puedeGestionarUsuarios())
-        assertTrue(admin.rol.puedeEditarPlantilla())
+        assertFalse(admin.rol.puedeEditarPlantilla())
+        assertFalse(admin.rol.puedeVerChecklist())
+        assertFalse(admin.rol.puedeGestionarInventario())
+        assertFalse(admin.rol.puedeVerTrabajosAdicionales())
+        assertFalse(admin.rol.puedeVerMantenimientos())
         assertTrue(admin.rol.puedeResolverIncidencias())
         assertTrue(admin.rol.puedeGestionarGastos())
+        assertTrue(admin.rol.puedeConfirmarReservas())
 
         assertTrue(conserje.rol.puedeVerChecklist())
+        assertTrue(conserje.rol.puedeEditarPlantilla())
         assertTrue(conserje.rol.puedeGestionarPaquetes())
         assertTrue(conserje.rol.puedeRegistrarVisitas())
+        assertTrue(conserje.rol.puedeValidarIngreso())
+        assertTrue(conserje.rol.puedePreRegistrarVisitas())
         assertFalse(conserje.rol.puedeConfirmarReservas())
         assertTrue(conserje.rol.puedeRegistrarEntregaReserva())
         assertFalse(conserje.rol.puedeVerBitacora())
@@ -51,22 +59,51 @@ class ReglasTest {
         assertFalse(conserje.rol.puedeGestionarCompras())
         assertTrue(conserje.rol.puedeRegistrarReembolso())
         assertTrue(conserje.rol.puedeGestionarInventario())
+        assertTrue(conserje.rol.puedeVerTrabajosAdicionales())
+        assertTrue(conserje.rol.puedeVerMantenimientos())
         assertFalse(conserje.rol.puedeResolverIncidencias())
         assertFalse(conserje.rol.puedeGestionarGastos())
+        assertFalse(conserje.rol.puedeConfirmarRecepcionPaquete())
 
         assertFalse(propietario101.rol.puedeVerChecklist())
         assertFalse(propietario101.rol.puedeGestionarPaquetes())
         assertFalse(propietario101.rol.puedeRegistrarVisitas())
+        assertTrue(propietario101.rol.puedePreRegistrarVisitas())
+        assertTrue(propietario101.rol.puedeConfirmarRecepcionPaquete())
+        assertFalse(propietario101.rol.puedeValidarIngreso())
         assertFalse(propietario101.rol.puedeConfirmarReservas())
         assertFalse(propietario101.rol.puedeVerBitacora())
         assertFalse(propietario101.rol.puedeGestionarUsuarios())
         assertFalse(propietario101.rol.puedeGestionarInventario())
+        assertFalse(propietario101.rol.puedeVerTrabajosAdicionales())
+        assertFalse(propietario101.rol.puedeVerMantenimientos())
         assertFalse(propietario101.rol.puedeRegistrarMedidores())
         assertTrue(propietario101.rol.puedeVerMedidores())
         assertTrue(admin.rol.puedeConfirmarReservas())
         assertFalse(Rol.INQUILINO.puedeVerCuotas())
         assertFalse(Rol.INQUILINO.puedeVerMedidores())
         assertTrue(Rol.INQUILINO.puedeSolicitarServicios())
+        assertTrue(Rol.INQUILINO.puedePreRegistrarVisitas())
+        assertTrue(Rol.INQUILINO.puedeConfirmarRecepcionPaquete())
+        assertFalse(Rol.INQUILINO.puedeVerChecklist())
+    }
+
+    @Test
+    fun `catalogo de reservas solo permite Parrilla Azotea`() {
+        assertEquals(listOf("Parrilla / Azotea"), pe.condominio.app.data.model.Catalogos.areasComunes)
+        assertTrue(demo.reservas.all { it.area in pe.condominio.app.data.model.Catalogos.areasComunes })
+    }
+
+    @Test
+    fun `padron con multiples integrantes y helpers de destinatarios`() {
+        assertEquals(3, demo.cantidadIntegrantes("101"))
+        assertTrue(demo.integrantesDe("101").size >= 2)
+        val destinatarios101 = demo.destinatariosDe("101")
+        assertTrue("María Torres" in destinatarios101)
+        assertTrue("Lucía Ramos" in destinatarios101)
+        assertTrue(demo.tieneInquilinoVigente("101"))
+        assertFalse(demo.tieneInquilinoVigente("102"))
+        assertEquals(null, demo.fotoPrincipalDe("101"))
     }
 
     @Test
@@ -88,7 +125,7 @@ class ReglasTest {
         assertEquals(demo.paquetes.size, demo.paquetesVisibles(admin).size)
         assertEquals(demo.paquetes.size, demo.paquetesVisibles(conserje).size)
         assertEquals(demo.gastos.size, demo.gastosVisibles(admin).size)
-        assertEquals(demo.gastos.size, demo.gastosVisibles(conserje).size)
+        assertTrue(demo.gastosVisibles(conserje).isEmpty())
     }
 
     @Test

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.graphics.vector.ImageVector
 import pe.condominio.app.data.model.Rol
 
@@ -54,7 +55,19 @@ enum class AppDestination(
         route = "gastos",
         label = "Gastos y cuotas",
         icon = Icons.Filled.ShoppingCart,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO),
+        roles = setOf(Rol.ADMIN, Rol.PROPIETARIO),
+    ),
+    TRABAJOS_ADICIONALES(
+        route = "trabajos_adicionales",
+        label = "Mis trabajos adicionales",
+        icon = Icons.Filled.Build,
+        roles = setOf(Rol.CONSERJE),
+    ),
+    MANTENIMIENTOS(
+        route = "mantenimientos",
+        label = "Mantenimientos y alarmas",
+        icon = Icons.Filled.Warning,
+        roles = setOf(Rol.CONSERJE),
     ),
     MEDIDORES(
         route = "medidores",
@@ -78,13 +91,13 @@ enum class AppDestination(
         route = "checklist",
         label = "Checklist diario",
         icon = Icons.Filled.CheckCircle,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE),
+        roles = setOf(Rol.CONSERJE),
     ),
     INVENTARIO(
         route = "inventario",
         label = "Inventario",
         icon = Icons.Filled.List,
-        roles = setOf(Rol.ADMIN, Rol.CONSERJE),
+        roles = setOf(Rol.CONSERJE),
     ),
     COMPRAS(
         route = "compras",

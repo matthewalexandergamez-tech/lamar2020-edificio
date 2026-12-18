@@ -10,6 +10,7 @@ import pe.condominio.app.data.model.Evento
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Gasto
 import pe.condominio.app.data.model.Incidencia
+import pe.condominio.app.data.model.Integrante
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.Medidor
 import pe.condominio.app.data.model.Paquete
@@ -27,9 +28,11 @@ import java.util.Locale
 
 /* ============ MATRIZ DE PERMISOS ============ */
 
-fun Rol.puedeVerChecklist(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+/** El checklist diario es una herramienta exclusiva del conserje. */
+fun Rol.puedeVerChecklist(): Boolean = this == Rol.CONSERJE
 
-fun Rol.puedeEditarPlantilla(): Boolean = this == Rol.ADMIN
+/** Solo el conserje mantiene la plantilla de funciones del checklist. */
+fun Rol.puedeEditarPlantilla(): Boolean = this == Rol.CONSERJE
 
 fun Rol.puedeVerBitacora(): Boolean = this == Rol.ADMIN
 
@@ -40,7 +43,18 @@ fun Rol.puedeCrearUsuarios(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJ
 
 fun Rol.puedeGestionarPaquetes(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
 
+/** Conserje (y admin) pueden registrar el ingreso directo de visitas. */
 fun Rol.puedeRegistrarVisitas(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+
+/** Propietarios e inquilinos pueden pre-registrar visitas/servicios programados. */
+fun Rol.puedePreRegistrarVisitas(): Boolean =
+    this == Rol.PROPIETARIO || this == Rol.INQUILINO || this == Rol.ADMIN || this == Rol.CONSERJE
+
+/** Conserje (y admin) validan el ingreso de visitas programadas y marcan salidas. */
+fun Rol.puedeValidarIngreso(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+
+/** El residente destinatario confirma la recepción de su paquete/correspondencia. */
+fun Rol.puedeConfirmarRecepcionPaquete(): Boolean = this == Rol.PROPIETARIO || this == Rol.INQUILINO
 
 /** Solo el admin confirma o cancela reservas. */
 fun Rol.puedeConfirmarReservas(): Boolean = this == Rol.ADMIN
@@ -66,7 +80,12 @@ fun Rol.puedeGestionarDirectorio(): Boolean = this == Rol.ADMIN || this == Rol.C
 
 fun Rol.puedeSolicitarServicios(): Boolean = this != Rol.CONSERJE
 
-fun Rol.puedeGestionarInventario(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+/** Inventario, checklist, rutinas y mantenimientos son módulos privados del conserje. */
+fun Rol.puedeGestionarInventario(): Boolean = this == Rol.CONSERJE
+
+fun Rol.puedeVerTrabajosAdicionales(): Boolean = this == Rol.CONSERJE
+
+fun Rol.puedeVerMantenimientos(): Boolean = this == Rol.CONSERJE
 
 fun Rol.puedeGestionarCompras(): Boolean = this == Rol.ADMIN
 
@@ -98,6 +117,31 @@ fun AppData.inquilinosDe(depto: String): List<Inquilino> =
 fun AppData.departamento(numero: String): Departamento? =
     departamentos.firstOrNull { it.numero == numero }
 
+/** Integrantes activos de un departamento (pueden ser 2, 3, 4 o más). */
+fun AppData.integrantesDe(depto: String): List<Integrante> =
+    departamento(depto)?.integrantes?.filter { it.activo }.orEmpty()
+
+/** Nombres seleccionables como destinatario / autorizador: integrantes + inquilino vigente. */
+fun AppData.destinatariosDe(depto: String): List<String> {
+    val integrantes = integrantesDe(depto).map { it.nombre.trim() }.filter { it.isNotBlank() }
+    val inquilino = inquilinoVigenteDe(depto)?.nombre?.trim()?.takeIf { it.isNotBlank() }
+    return (integrantes + listOfNotNull(inquilino)).distinct()
+}
+
+/** Cantidad total de integrantes registrados (incluye los inactivos históricos). */
+fun AppData.cantidadIntegrantes(depto: String): Int =
+    departamento(depto)?.integrantes?.count { it.activo } ?: 0
+
+/** Foto principal del departamento: la del primer integrante con foto. */
+fun AppData.fotoPrincipalDe(depto: String): String? =
+    departamento(depto)?.integrantes?.firstOrNull { it.activo && it.foto != null }?.foto?.archivo
+
+fun AppData.tieneInquilinoVigente(depto: String): Boolean = inquilinoVigenteDe(depto) != null
+
+/** Un paquete puede confirmarse si pertenece al depto del residente y sigue recibido. */
+fun Paquete.puedeConfirmarRecepcion(usuario: Usuario): Boolean =
+    usuario.rol == Rol.PROPIETARIO || usuario.rol == Rol.INQUILINO
+
 /* ============ VISIBILIDAD DE DATOS POR ROL ============ */
 
 fun AppData.paquetesVisibles(usuario: Usuario): List<Paquete> =
@@ -110,8 +154,8 @@ fun AppData.reservasVisibles(usuario: Usuario): List<Reserva> =
     reservas.filter { usuario.rol.veTodoElEdificio() || it.depto == usuario.depto }
 
 fun AppData.gastosVisibles(usuario: Usuario): List<Gasto> = when {
-    usuario.rol.veTodoElEdificio() -> gastos
-    !usuario.rol.puedeVerCuotas() -> emptyList()
+    usuario.rol == Rol.ADMIN -> gastos
+    !usuario.rol.puedeVerCuotas() || usuario.rol == Rol.CONSERJE -> emptyList()
     else -> gastos.filter { it.depto == usuario.depto }
 }
 

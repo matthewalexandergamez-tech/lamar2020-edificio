@@ -45,6 +45,20 @@ data class InquilinoDto(
     @SerialName("usuario_id") val usuarioId: String? = null,
 )
 
+/** Integrante del departamento (propietario, cónyuge, hijo/a, familiar, etc.) con su foto. */
+@Serializable
+data class IntegranteDto(
+    val id: Long,
+    val depto: String,
+    val nombre: String,
+    @SerialName("rol_parentesco") val rolParentesco: String = "Propietario",
+    val correo: String = "",
+    val telefono: String = "",
+    val whatsapp: String = "",
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val activo: Boolean = true,
+)
+
 @Serializable
 data class PaqueteDto(
     val id: Long,
@@ -55,6 +69,12 @@ data class PaqueteDto(
     val estado: String = "Recibido",
     @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
     @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val tipo: String = "Paquete",
+    val destinatario: String = "",
+    @SerialName("confirmado_por_residente") val confirmadoPorResidente: Boolean = false,
+    @SerialName("fecha_confirmacion") val fechaConfirmacion: String? = null,
+    @SerialName("confirmado_por_nombre") val confirmadoPorNombre: String = "",
+    @SerialName("entregado_el") val entregadoEl: String? = null,
 )
 
 @Serializable
@@ -69,6 +89,9 @@ data class VisitaDto(
     @SerialName("hora_ingreso") val horaIngreso: String? = null,
     @SerialName("hora_salida") val horaSalida: String? = null,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
+    @SerialName("autorizado_por") val autorizadoPor: String = "",
+    @SerialName("programado_para") val programadoPara: String? = null,
+    @SerialName("registrado_por_rol") val registradoPorRol: String = "",
 )
 
 @Serializable
@@ -122,6 +145,7 @@ data class IncidenciaDto(
     val estado: String = "Abierta",
     val fecha: String,
     @SerialName("reportado_por_nombre") val reportadoPorNombre: String = "",
+    @SerialName("hora_incidencia") val horaIncidencia: String = "",
 )
 
 @Serializable
@@ -278,11 +302,25 @@ data class InquilinoInsert(
 )
 
 @Serializable
+data class IntegranteInsert(
+    val depto: String,
+    val nombre: String,
+    @SerialName("rol_parentesco") val rolParentesco: String = "Propietario",
+    val correo: String = "",
+    val telefono: String = "",
+    val whatsapp: String = "",
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val activo: Boolean? = null,
+)
+
+@Serializable
 data class PaqueteInsert(
     val depto: String,
     val remitente: String,
     val descripcion: String = "",
     val estado: String = "Recibido",
+    val tipo: String = "Paquete",
+    val destinatario: String = "",
     @SerialName("registrado_por") val registradoPor: String,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String,
     @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
@@ -295,9 +333,12 @@ data class VisitaInsert(
     val motivo: String = "",
     val tipo: String,
     val estado: String,
-    @SerialName("hora_ingreso") val horaIngreso: String,
+    @SerialName("hora_ingreso") val horaIngreso: String? = null,
     @SerialName("registrado_por") val registradoPor: String,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String,
+    @SerialName("autorizado_por") val autorizadoPor: String = "",
+    @SerialName("programado_para") val programadoPara: String? = null,
+    @SerialName("registrado_por_rol") val registradoPorRol: String = "",
 )
 
 @Serializable
@@ -346,6 +387,7 @@ data class IncidenciaInsert(
     val estado: String = "Abierta",
     @SerialName("reportado_por") val reportadoPor: String,
     @SerialName("reportado_por_nombre") val reportadoPorNombre: String,
+    @SerialName("hora_incidencia") val horaIncidencia: String = "",
 )
 
 @Serializable

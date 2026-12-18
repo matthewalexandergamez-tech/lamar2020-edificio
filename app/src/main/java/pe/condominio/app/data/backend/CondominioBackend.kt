@@ -13,6 +13,7 @@ import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
 import pe.condominio.app.data.model.Medidor
 import pe.condominio.app.data.model.TipoAcceso
+import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 
@@ -45,10 +46,13 @@ interface CondominioBackend {
 
     suspend fun registrarPaquete(
         depto: String,
+        tipo: TipoPaquete,
+        destinatario: String,
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
     ): Boolean
+    suspend fun confirmarRecepcionPaquete(id: Long): Boolean
     suspend fun entregarPaquete(id: Long): Boolean
 
     suspend fun registrarVisita(
@@ -56,7 +60,17 @@ interface CondominioBackend {
         depto: String,
         motivo: String,
         tipo: TipoAcceso,
+        autorizadoPor: String = "",
     ): Boolean
+    suspend fun preRegistrarVisita(
+        visitante: String,
+        depto: String,
+        motivo: String,
+        tipo: TipoAcceso,
+        autorizadoPor: String,
+        programadoPara: String,
+    ): Boolean
+    suspend fun validarIngreso(id: Long): Boolean
     suspend fun marcarSalida(id: Long): Boolean
 
     suspend fun solicitarReserva(
@@ -78,7 +92,12 @@ interface CondominioBackend {
     suspend fun crearGasto(concepto: String, categoria: String, monto: Double, depto: String): Boolean
     suspend fun marcarPagado(id: Long): Boolean
     suspend fun publicarAnuncio(titulo: String, texto: String): Boolean
-    suspend fun reportarIncidencia(titulo: String, ubicacion: String, fotos: List<FotoIncidencia>): Boolean
+    suspend fun reportarIncidencia(
+        titulo: String,
+        ubicacion: String,
+        horaIncidencia: String,
+        fotos: List<FotoIncidencia>,
+    ): Boolean
     suspend fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean
     suspend fun resolverIncidencia(id: Long): Boolean
     suspend fun purgarFotosAhora(): Int
@@ -107,4 +126,9 @@ interface CondominioBackend {
     suspend fun guardarNotaChecklist(registroId: Long, nota: String): Boolean
     suspend fun finalizarTurno(registroId: Long, nota: String?): Boolean
     suspend fun agregarFuncionPlantilla(texto: String): Boolean
+
+    /** El conserje puede agregar, editar o quitar ítems del turno en cualquier momento. */
+    suspend fun agregarItemChecklist(registroId: Long, texto: String): Boolean
+    suspend fun editarItemChecklist(registroId: Long, indice: Int, texto: String): Boolean
+    suspend fun eliminarItemChecklist(registroId: Long, indice: Int): Boolean
 }
