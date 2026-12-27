@@ -5,8 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.condominio.app.data.local.SeedData
+import pe.condominio.app.data.model.Catalogos
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
+import pe.condominio.app.data.model.MantenimientoDetalle
+import pe.condominio.app.data.model.MonedaLavanderia
+import pe.condominio.app.data.model.Paquete
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.TipoCompra
 import pe.condominio.app.data.model.TipoMedidor
@@ -65,6 +69,30 @@ class ReglasTest {
         assertFalse(conserje.rol.puedeGestionarGastos())
         assertFalse(conserje.rol.puedeConfirmarRecepcionPaquete())
 
+        assertTrue(admin.rol.puedeLiquidarMonedasLavanderia())
+        assertTrue(admin.rol.puedeResolverDanos())
+        assertFalse(admin.rol.puedeGestionarPaquetes())
+        assertFalse(admin.rol.puedeAutorizarRecojoPaquete())
+        assertFalse(admin.rol.puedeGestionarReglamento())
+        assertFalse(admin.rol.puedeGestionarTelefonosEmergencia())
+        assertFalse(admin.rol.puedeRegistrarMonedasLavanderia())
+        assertFalse(admin.rol.puedeReportarDanos())
+        assertFalse(admin.rol.puedeRegistrarMantenimientoDetalle())
+
+        assertTrue(conserje.rol.puedeGestionarReglamento())
+        assertTrue(conserje.rol.puedeGestionarTelefonosEmergencia())
+        assertTrue(conserje.rol.puedeRegistrarMonedasLavanderia())
+        assertFalse(conserje.rol.puedeLiquidarMonedasLavanderia())
+        assertTrue(conserje.rol.puedeReportarDanos())
+        assertFalse(conserje.rol.puedeResolverDanos())
+        assertTrue(conserje.rol.puedeRegistrarMantenimientoDetalle())
+        assertTrue(conserje.rol.puedeGestionarLocalesComerciales())
+        assertFalse(conserje.rol.puedeAutorizarRecojoPaquete())
+
+        assertTrue(propietario101.rol.puedeAutorizarRecojoPaquete())
+        assertFalse(propietario101.rol.puedeRegistrarMonedasLavanderia())
+        assertFalse(propietario101.rol.puedeGestionarReglamento())
+        assertFalse(propietario101.rol.puedeReportarDanos())
         assertFalse(propietario101.rol.puedeVerChecklist())
         assertFalse(propietario101.rol.puedeGestionarPaquetes())
         assertFalse(propietario101.rol.puedeRegistrarVisitas())
@@ -195,6 +223,97 @@ class ReglasTest {
         assertTrue(comprasConserje.all { it.tipo == TipoCompra.REEMBOLSO_CONSERJE })
         assertEquals(demo.compras.size, demo.comprasVisibles(admin).size)
         assertEquals(demo.inquilinos.size, demo.inquilinosVisibles(admin).size)
+    }
+
+    @Test
+    fun `incidencias privadas solo para admin y autor o su departamento`() {
+        val incidencia = demo.incidencias.first()
+        assertTrue(demo.incidenciasVisibles(admin).any { it.id == incidencia.id })
+        assertTrue(demo.incidenciasVisibles(conserje).isEmpty())
+        assertTrue(demo.incidenciasVisibles(propietario101).any { it.id == incidencia.id })
+        assertTrue(demo.incidenciasVisibles(propietario102).isEmpty())
+
+        val inquilino101 = Usuario(
+            id = "u-test-inq",
+            nombre = "Inquilino 101",
+            email = "inq101@edificio.pe",
+            password = "",
+            rol = Rol.INQUILINO,
+            depto = "101",
+        )
+        assertTrue(demo.incidenciasVisibles(inquilino101).any { it.id == incidencia.id })
+    }
+
+    @Test
+    fun `periodo de corte de lavanderia va del 13 al 12`() {
+        val antesDel12 = periodoCorte(LocalDate.of(2026, 12, 5))
+        assertEquals(LocalDate.of(2026, 11, 13), antesDel12.inicio)
+        assertEquals(LocalDate.of(2026, 12, 12), antesDel12.fin)
+
+        val despuesDel12 = periodoCorte(LocalDate.of(2026, 12, 13))
+        assertEquals(LocalDate.of(2026, 12, 13), despuesDel12.inicio)
+        assertEquals(LocalDate.of(2027, 1, 12), despuesDel12.fin)
+    }
+
+    @Test
+    fun `monedas de lavanderia visibles por rol y pendientes por departamento`() {
+        assertEquals(demo.monedasLavanderia.size, demo.monedasLavanderiaVisibles(admin).size)
+        assertTrue(demo.monedasLavanderiaVisibles(propietario101).all { it.depto == "101" })
+        assertTrue(demo.monedasLavanderiaVisibles(propietario102).all { it.depto == "102" })
+        val inquilino = Usuario("u-inq-mon", "Inquilino", "i@edificio.pe", "", Rol.INQUILINO, "101")
+        assertTrue(demo.monedasLavanderiaVisibles(inquilino).isEmpty())
+        assertTrue(demo.monedasLavanderia.monedasPendientes("101") > 0)
+    }
+
+    @Test
+    fun `enPeriodo filtra monedas dentro del corte 13 al 12`() {
+        val corte = PeriodoCorte(LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 12))
+        val lista = listOf(
+            MonedaLavanderia(id = 1, depto = "101", cantidad = 3, fecha = "2026-11-12 23:00"),
+            MonedaLavanderia(id = 2, depto = "101", cantidad = 2, fecha = "2026-11-13 08:00"),
+            MonedaLavanderia(id = 3, depto = "102", cantidad = 4, fecha = "2026-12-12 10:00"),
+            MonedaLavanderia(id = 4, depto = "102", cantidad = 1, fecha = "2026-12-13 00:01"),
+        )
+        assertEquals(listOf(2L, 3L), lista.enPeriodo(corte).map { it.id })
+    }
+
+    @Test
+    fun `ultimas 20 entradas de paquetes quedan descendentes`() {
+        val lista = (1..25).map {
+            Paquete(
+                id = it.toLong(),
+                depto = "101",
+                remitente = "Remitente $it",
+                descripcion = "",
+                fecha = "2026-12-27 10:00",
+                registradoPor = "Conserje",
+            )
+        }
+        val ultimas = lista.ultimas20()
+        assertEquals(20, ultimas.size)
+        assertEquals(25L, ultimas.first().id)
+        assertEquals(6L, ultimas.last().id)
+    }
+
+    @Test
+    fun `alerta de extintores vence o avisa dentro de 30 dias`() {
+        val control = MantenimientoDetalle(
+            id = 99,
+            categoria = "Extintores",
+            servicio = "EXTINTORES_RECARGA",
+            detalle = "Extintor 10 kg · PQS ABC",
+            fecha = "2026-01-10",
+            proximaRecarga = "2027-01-10",
+        )
+        val data = demo.copy(mantenimientosDetalle = demo.mantenimientosDetalle + control)
+        assertTrue(data.alertaExtintores(LocalDate.of(2026, 12, 27), 30) != null)
+        assertTrue(data.alertaExtintores(LocalDate.of(2026, 11, 1), 30) == null)
+        val texto = Catalogos.mantenimientosTecnicos
+        assertEquals(18, texto.size)
+        assertEquals(11, Catalogos.camarasVigilancia.size)
+        assertTrue(Catalogos.camarasVigilancia.contains("DVR"))
+        assertTrue(Catalogos.rubrosComerciales.any { it.first == "COMIDA_RESTAURANTES" })
+        assertTrue(Catalogos.rubrosComerciales.any { it.first == "ABASTOS_BODEGAS" })
     }
 
     @Test

@@ -35,7 +35,9 @@ import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Incidencia
+import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.domain.incidenciasVisibles
 import pe.condominio.app.domain.puedeResolverIncidencias
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AdminFab
@@ -56,8 +58,11 @@ import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SecondaryButton
+import pe.condominio.app.ui.components.SmallPrimaryButton
+import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
 
@@ -76,7 +81,10 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
     var fotosNuevas by remember { mutableStateOf(listOf<FotoIncidencia>()) }
 
     val picker = rememberFotoPicker(viewModel) { nueva -> fotosNuevas = fotosNuevas + nueva }
-    val incidencias = remember(data.incidencias) { data.incidencias.sortedByDescending { it.id } }
+    val puedeReportar = sesion.rol != Rol.CONSERJE
+    val incidencias = remember(data.incidencias, sesion) {
+        data.incidenciasVisibles(sesion).sortedByDescending { it.id }
+    }
 
     fun abrirFormulario() {
         titulo = ""
@@ -97,8 +105,11 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Incidencias",
-                    subtitulo = "Reporta problemas con la hora obligatoria y evidencia fotográfica. " +
-                        "Toca una tarjeta para ver el detalle y deslizar entre las incidencias. Las fotos se borran a los 15 días.",
+                    subtitulo = if (esAdmin) {
+                        "Vista de administración: todas las incidencias del edificio. Solo administración cambia el estado (Pendiente → En revisión → Resuelto)."
+                    } else {
+                        "Tus incidencias son privadas: solo tú y administración pueden verlas. Reporta con hora obligatoria y evidencia fotográfica."
+                    },
                 )
             }
 
@@ -131,32 +142,39 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
                 AdminGridCard(
                     titulo = incidencia.titulo,
                     subtitulo = "Ubicación: ${incidencia.depto}",
-                    detalle = "Hora: ${incidencia.horaIncidencia.ifBlank { "—" }}",
+                    detalle = "Hora: ${incidencia.horaIncidencia.ifBlank { "—" }}" +
+                        if (esAdmin && incidencia.reportadoPorNombre.isNotBlank()) {
+                            " · ${incidencia.reportadoPorNombre}"
+                        } else {
+                            ""
+                        },
                     fecha = "Reportada: ${incidencia.fecha}",
                     estado = incidencia.estado.label,
-                    estadoTipo = if (incidencia.estado == EstadoIncidencia.RESUELTA) {
-                        EstadoPill.OK
-                    } else {
-                        EstadoPill.PENDIENTE
+                    estadoTipo = when (incidencia.estado) {
+                        EstadoIncidencia.RESUELTO -> EstadoPill.OK
+                        EstadoIncidencia.EN_REVISION -> EstadoPill.PENDIENTE
+                        EstadoIncidencia.PENDIENTE -> EstadoPill.CANCELADO
                     },
                     fotoArchivo = incidencia.fotos.firstOrNull()?.archivo,
                     icono = Icons.Filled.Warning,
-                    resaltado = incidencia.estado == EstadoIncidencia.ABIERTA,
+                    resaltado = incidencia.estado == EstadoIncidencia.PENDIENTE,
                     onClick = { detalleId = incidencia.id },
                 )
             }
         }
 
-        AdminFab(
-            texto = "Incidencia",
-            onClick = { abrirFormulario() },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 18.dp),
-        )
+        if (puedeReportar) {
+            AdminFab(
+                texto = "Incidencia",
+                onClick = { abrirFormulario() },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 18.dp),
+            )
+        }
     }
 
-    if (mostrarFormulario) {
+    if (mostrarFormulario && puedeReportar) {
         AdminFormSheet(
             titulo = "Reportar incidencia",
             onDismiss = { mostrarFormulario = false },
@@ -285,6 +303,10 @@ private fun DetalleIncidencia(
     DetailRow("Ubicación", incidencia.depto)
     DetailRow("Hora incidencia", incidencia.horaIncidencia.ifBlank { "—" })
     DetailRow("Reportada", incidencia.fecha)
+    if (esAdmin) {
+        DetailRow("Reportado por", incidencia.reportadoPorNombre.ifBlank { "—" })
+        DetailRow("Depto. del reportante", incidencia.deptoReportante.ifBlank { "—" })
+    }
 
     DetailSeccion("Evidencia fotográfica (${incidencia.fotos.size})")
     if (incidencia.fotos.isEmpty()) {
@@ -328,20 +350,45 @@ private fun DetalleIncidencia(
     Spacer(Modifier.height(6.dp))
     FotoPickerButtons(pickerExtra)
 
-    if (esAdmin && incidencia.estado == EstadoIncidencia.ABIERTA) {
+    if (esAdmin) {
         Spacer(Modifier.height(16.dp))
-        PrimaryButton(
-            texto = "Resolver incidencia",
-            onClick = {
-                viewModel.resolverIncidencia(incidencia.id) { ok ->
-                    Toast.makeText(
-                        context,
-                        if (ok) "Incidencia resuelta" else "No se pudo resolver la incidencia",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
+        DetailSeccion("Estado de la incidencia (solo administración)")
+        Text(
+            text = "Estado actual: ${incidencia.estado.label}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextoPrincipal,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            EstadoIncidencia.entries.forEach { estado ->
+                val actual = estado == incidencia.estado
+                if (actual) {
+                    SmallPrimaryButton(
+                        texto = estado.label,
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    SmallSecondaryButton(
+                        texto = estado.label,
+                        onClick = {
+                            viewModel.cambiarEstadoIncidencia(incidencia.id, estado) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Estado actualizado: ${estado.label}" else "No se pudo cambiar el estado",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
 }

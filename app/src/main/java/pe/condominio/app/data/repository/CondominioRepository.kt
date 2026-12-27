@@ -10,7 +10,9 @@ import kotlinx.serialization.json.Json
 import pe.condominio.app.data.local.SeedData
 import pe.condominio.app.data.model.Anuncio
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.ArticuloReglamento
 import pe.condominio.app.data.model.Catalogos
+import pe.condominio.app.data.model.CondicionPaquete
 import pe.condominio.app.data.model.ChecklistItem
 import pe.condominio.app.data.model.ChecklistRegistro
 import pe.condominio.app.data.model.Compra
@@ -19,6 +21,7 @@ import pe.condominio.app.data.model.Directorio
 import pe.condominio.app.data.model.EstadoAcceso
 import pe.condominio.app.data.model.EstadoChecklist
 import pe.condominio.app.data.model.EstadoCompra
+import pe.condominio.app.data.model.EstadoDano
 import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoGasto
 import pe.condominio.app.data.model.EstadoIncidencia
@@ -32,7 +35,11 @@ import pe.condominio.app.data.model.Incidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
 import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.MantenimientoDetalle
+import pe.condominio.app.data.model.MonedaLavanderia
 import pe.condominio.app.data.model.Paquete
+import pe.condominio.app.data.model.ReporteDano
+import pe.condominio.app.data.model.TelefonoEmergencia
 import pe.condominio.app.data.model.Reserva
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.SolicitudServicio
@@ -45,8 +52,16 @@ import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
 import pe.condominio.app.domain.fotoVencida
 import pe.condominio.app.domain.formatearMonto
+import pe.condominio.app.domain.puedeAutorizarRecojoPaquete
 import pe.condominio.app.domain.puedeConfirmarReservas
 import pe.condominio.app.domain.puedeConfirmarRecepcionPaquete
+import pe.condominio.app.domain.puedeGestionarReglamento
+import pe.condominio.app.domain.puedeGestionarTelefonosEmergencia
+import pe.condominio.app.domain.puedeLiquidarMonedasLavanderia
+import pe.condominio.app.domain.puedeRegistrarMantenimientoDetalle
+import pe.condominio.app.domain.puedeRegistrarMonedasLavanderia
+import pe.condominio.app.domain.puedeReportarDanos
+import pe.condominio.app.domain.puedeResolverDanos
 import pe.condominio.app.domain.puedeCrearUsuarios
 import pe.condominio.app.domain.puedeEditarPlantilla
 import pe.condominio.app.domain.puedeGestionarCompras
@@ -354,6 +369,7 @@ class CondominioRepository(context: Context) {
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia? = null,
+        condicion: CondicionPaquete = CondicionPaquete.NO_PERECIBLE,
     ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeGestionarPaquetes()) return false
@@ -373,12 +389,38 @@ class CondominioRepository(context: Context) {
             foto = foto,
             tipo = tipo,
             destinatario = destinatarioLimpio,
+            condicion = condicion,
         )
         actualizar { it.copy(paquetes = it.paquetes + paquete) }
         registrarEvento(
             "Paquete",
-            "Registró ${tipo.label.lowercase()} para Depto. $deptoLimpio ($remLimpio) · destinatario: $destinatarioLimpio",
+            "Registró ${tipo.label.lowercase()} (${condicion.label}) para Depto. $deptoLimpio ($remLimpio) · destinatario: $destinatarioLimpio",
         )
+        persistir()
+        return true
+    }
+
+    /** El propietario indica quién recogerá su paquete (integrante, inquilino o tercero). */
+    fun autorizarRecojoPaquete(id: Long, personaRecoge: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeAutorizarRecojoPaquete()) return false
+        val paquete = _data.value.paquetes.firstOrNull { it.id == id } ?: return false
+        if (usuario.depto != paquete.depto) return false
+        if (paquete.estado == EstadoPaquete.ENTREGADO) return false
+        val persona = personaRecoge.trim().ifBlank { return false }
+
+        actualizar { datos ->
+            datos.copy(
+                paquetes = datos.paquetes.map {
+                    if (it.id == id) it.copy(
+                        personaRecoge = persona,
+                        autorizadoRecojoPor = usuario.nombre,
+                        fechaAutorizacionRecojo = Fechas.ahora(),
+                    ) else it
+                },
+            )
+        }
+        registrarEvento("Paquete", "${usuario.nombre} autorizó recojo del paquete del Depto. ${paquete.depto}: $persona")
         persistir()
         return true
     }
@@ -721,6 +763,7 @@ class CondominioRepository(context: Context) {
         fotos: List<FotoIncidencia>,
     ): Boolean {
         val usuario = _sesion.value ?: return false
+        if (usuario.rol == Rol.CONSERJE) return false
         val tituloLimpio = titulo.trim().ifBlank { return false }
         val lugar = ubicacion.trim().ifBlank { "Común" }
         val horaLimpia = horaIncidencia.trim().ifBlank { return false }
@@ -729,10 +772,13 @@ class CondominioRepository(context: Context) {
             id = nextId(),
             titulo = tituloLimpio,
             depto = lugar,
-            estado = EstadoIncidencia.ABIERTA,
+            estado = EstadoIncidencia.PENDIENTE,
             fecha = Fechas.hoy(),
             fotos = fotos.toList(),
             horaIncidencia = horaLimpia,
+            reportadoPorId = usuario.id,
+            reportadoPorNombre = usuario.nombre,
+            deptoReportante = usuario.depto.orEmpty(),
         )
         actualizar { it.copy(incidencias = it.incidencias + incidencia) }
         val sufijo = if (fotos.isNotEmpty()) " con ${fotos.size} foto(s)" else ""
@@ -743,7 +789,11 @@ class CondominioRepository(context: Context) {
 
     fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean {
         val usuario = _sesion.value ?: return false
+        if (usuario.rol == Rol.CONSERJE) return false
         val incidencia = _data.value.incidencias.firstOrNull { it.id == id } ?: return false
+        val esSuya = usuario.rol == Rol.ADMIN || incidencia.reportadoPorId == usuario.id ||
+            (usuario.depto != null && incidencia.deptoReportante == usuario.depto)
+        if (!esSuya) return false
 
         actualizar { datos ->
             datos.copy(
@@ -757,23 +807,24 @@ class CondominioRepository(context: Context) {
         return true
     }
 
-    fun resolverIncidencia(id: Long): Boolean {
+    /** Solo el administrador cambia el estado de una incidencia. */
+    fun cambiarEstadoIncidencia(id: Long, estado: EstadoIncidencia): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeResolverIncidencias()) return false
         val incidencia = _data.value.incidencias.firstOrNull { it.id == id } ?: return false
-        if (incidencia.estado == EstadoIncidencia.RESUELTA) return true
+        if (incidencia.estado == estado) return true
 
+        val anterior = incidencia.estado
         actualizar { datos ->
             datos.copy(
                 incidencias = datos.incidencias.map {
-                    if (it.id == id) it.copy(estado = EstadoIncidencia.RESUELTA) else it
+                    if (it.id == id) it.copy(estado = estado) else it
                 },
             )
         }
         registrarEvento(
             "Incidencia",
-            "${EstadoIncidencia.ABIERTA.label} → ${EstadoIncidencia.RESUELTA.label}: " +
-                "${incidencia.titulo} · Depto. ${incidencia.depto}",
+            "${anterior.label} → ${estado.label}: ${incidencia.titulo} · Depto. ${incidencia.depto}",
         )
         persistir()
         return true
@@ -881,6 +932,227 @@ class CondominioRepository(context: Context) {
         val item = _data.value.directorio.firstOrNull { it.id == id } ?: return false
         actualizar { datos -> datos.copy(directorio = datos.directorio.filterNot { it.id == id }) }
         registrarEvento("Directorio", "Eliminó contacto: ${item.nombre}")
+        persistir()
+        return true
+    }
+
+    /* ============ REGLAMENTO Y POLÍTICAS DE CONVIVENCIA ============ */
+
+    fun guardarArticuloReglamento(articulo: ArticuloReglamento): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarReglamento()) return false
+        val seccion = articulo.seccion.trim().ifBlank { "General" }
+        val titulo = articulo.titulo.trim().ifBlank { return false }
+        val contenido = articulo.contenido.trim().ifBlank { return false }
+        val registro = articulo.copy(
+            id = if (articulo.id == 0L) nextId() else articulo.id,
+            seccion = seccion,
+            titulo = titulo,
+            contenido = contenido,
+            orden = if (articulo.orden == 0) (_data.value.reglamento.maxOfOrNull { it.orden } ?: 0) + 1 else articulo.orden,
+            actualizado = Fechas.ahora(),
+        )
+        actualizar { datos ->
+            val existe = datos.reglamento.any { it.id == registro.id }
+            datos.copy(
+                reglamento = if (existe) {
+                    datos.reglamento.map { if (it.id == registro.id) registro else it }
+                } else {
+                    datos.reglamento + registro
+                },
+            )
+        }
+        registrarEvento("Reglamento", "Guardó artículo: ${registro.titulo}")
+        persistir()
+        return true
+    }
+
+    fun eliminarArticuloReglamento(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarReglamento()) return false
+        val articulo = _data.value.reglamento.firstOrNull { it.id == id } ?: return false
+        actualizar { datos -> datos.copy(reglamento = datos.reglamento.filterNot { it.id == id }) }
+        registrarEvento("Reglamento", "Eliminó artículo: ${articulo.titulo}")
+        persistir()
+        return true
+    }
+
+    /* ============ TELÉFONOS DE EMERGENCIA ============ */
+
+    fun guardarTelefonoEmergencia(telefono: TelefonoEmergencia): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarTelefonosEmergencia()) return false
+        val nombre = telefono.nombre.trim().ifBlank { return false }
+        val numero = telefono.telefono.trim().ifBlank { return false }
+        val registro = telefono.copy(
+            id = if (telefono.id == 0L) nextId() else telefono.id,
+            nombre = nombre,
+            telefono = numero,
+            orden = if (telefono.orden == 0) (_data.value.telefonosEmergencia.maxOfOrNull { it.orden } ?: 0) + 1 else telefono.orden,
+        )
+        actualizar { datos ->
+            val existe = datos.telefonosEmergencia.any { it.id == registro.id }
+            datos.copy(
+                telefonosEmergencia = if (existe) {
+                    datos.telefonosEmergencia.map { if (it.id == registro.id) registro else it }
+                } else {
+                    datos.telefonosEmergencia + registro
+                },
+            )
+        }
+        registrarEvento("Emergencias", "Guardó teléfono: ${registro.nombre}")
+        persistir()
+        return true
+    }
+
+    fun eliminarTelefonoEmergencia(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarTelefonosEmergencia()) return false
+        val telefono = _data.value.telefonosEmergencia.firstOrNull { it.id == id } ?: return false
+        actualizar { datos -> datos.copy(telefonosEmergencia = datos.telefonosEmergencia.filterNot { it.id == id }) }
+        registrarEvento("Emergencias", "Eliminó teléfono: ${telefono.nombre}")
+        persistir()
+        return true
+    }
+
+    /* ============ MONEDAS DE LAVANDERÍA ============ */
+
+    fun registrarMonedasLavanderia(depto: String, cantidad: Int, notas: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarMonedasLavanderia()) return false
+        val deptoLimpio = depto.trim().ifBlank { return false }
+        if (cantidad <= 0) return false
+        if (_data.value.departamentos.none { it.numero == deptoLimpio }) return false
+        val registro = MonedaLavanderia(
+            id = nextId(),
+            depto = deptoLimpio,
+            cantidad = cantidad,
+            fecha = Fechas.ahora(),
+            notas = notas.trim(),
+            registradoPor = usuario.nombre,
+        )
+        actualizar { datos -> datos.copy(monedasLavanderia = datos.monedasLavanderia + registro) }
+        registrarEvento("Lavandería", "Registró $cantidad moneda(s) para Depto. $deptoLimpio")
+        persistir()
+        return true
+    }
+
+    /** El admin liquida las monedas pendientes del depto y genera la cuota en Gastos. */
+    fun liquidarMonedasLavanderia(depto: String, precioPorMoneda: Double): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeLiquidarMonedasLavanderia()) return false
+        if (precioPorMoneda <= 0.0) return false
+        val pendientes = _data.value.monedasLavanderia.filter { it.depto == depto && !it.liquidado }
+        if (pendientes.isEmpty()) return false
+        val totalMonedas = pendientes.sumOf { it.cantidad }
+        val monto = totalMonedas * precioPorMoneda
+        val gastoId = nextId()
+        val ahora = Fechas.ahora()
+        val gasto = Gasto(
+            id = gastoId,
+            concepto = "Lavandería · $totalMonedas moneda(s) · Depto. $depto",
+            categoria = "Lavandería",
+            monto = monto,
+            depto = depto,
+            estado = EstadoGasto.PENDIENTE,
+        )
+        actualizar { datos ->
+            datos.copy(
+                gastos = datos.gastos + gasto,
+                monedasLavanderia = datos.monedasLavanderia.map { moneda ->
+                    if (moneda.depto == depto && !moneda.liquidado) {
+                        moneda.copy(
+                            precioUnitario = precioPorMoneda,
+                            liquidado = true,
+                            liquidadoEl = ahora,
+                            liquidadoPor = usuario.nombre,
+                            gastoId = gastoId,
+                        )
+                    } else moneda
+                },
+            )
+        }
+        registrarEvento(
+            "Lavandería",
+            "Liquidó $totalMonedas moneda(s) del Depto. $depto · S/ ${formatearMonto(monto)} (cuota generada)",
+        )
+        persistir()
+        return true
+    }
+
+    /* ============ LUMINARIAS DAÑADAS / OBJETOS AVERIADOS ============ */
+
+    fun reportarDano(objeto: String, ubicacion: String, descripcion: String, foto: FotoIncidencia): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeReportarDanos()) return false
+        val objetoLimpio = objeto.trim().ifBlank { return false }
+        val ubicacionLimpia = ubicacion.trim().ifBlank { return false }
+        if (foto.archivo.isBlank()) return false
+        val reporte = ReporteDano(
+            id = nextId(),
+            objeto = objetoLimpio,
+            ubicacion = ubicacionLimpia,
+            descripcion = descripcion.trim(),
+            foto = foto,
+            estado = EstadoDano.REPORTADO,
+            fechaReporte = Fechas.ahora(),
+            reportadoPor = usuario.nombre,
+            creado = Fechas.ahoraIso(),
+        )
+        actualizar { datos -> datos.copy(reportesDanos = datos.reportesDanos + reporte) }
+        registrarEvento("Daños", "Reportó daño: $objetoLimpio ($ubicacionLimpia) con foto")
+        persistir()
+        return true
+    }
+
+    fun marcarDanoReparado(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeResolverDanos()) return false
+        val reporte = _data.value.reportesDanos.firstOrNull { it.id == id } ?: return false
+        if (reporte.estado == EstadoDano.REPARADO) return true
+        actualizar { datos ->
+            datos.copy(
+                reportesDanos = datos.reportesDanos.map {
+                    if (it.id == id) it.copy(
+                        estado = EstadoDano.REPARADO,
+                        fechaReparacion = Fechas.ahora(),
+                        reparadoPor = usuario.nombre,
+                    ) else it
+                },
+            )
+        }
+        registrarEvento("Daños", "Marcó como REPARADO: ${reporte.objeto} (${reporte.ubicacion})")
+        persistir()
+        return true
+    }
+
+    /* ============ MANTENIMIENTOS TÉCNICOS DETALLADOS ============ */
+
+    fun registrarMantenimientoDetalle(
+        categoria: String,
+        servicio: String,
+        detalle: String,
+        fecha: String,
+        proximaRecarga: String,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarMantenimientoDetalle()) return false
+        if (servicio.isBlank()) return false
+        val fechaLimpia = fecha.trim().ifBlank { Fechas.hoy() }
+        if (servicio == "EXTINTORES_RECARGA") {
+            if (detalle.isBlank() || proximaRecarga.isBlank()) return false
+        }
+        val registro = MantenimientoDetalle(
+            id = nextId(),
+            categoria = categoria.trim(),
+            servicio = servicio.trim(),
+            detalle = detalle.trim(),
+            fecha = fechaLimpia,
+            proximaRecarga = if (servicio == "EXTINTORES_RECARGA") proximaRecarga.trim() else "",
+            registradoPor = usuario.nombre,
+        )
+        actualizar { datos -> datos.copy(mantenimientosDetalle = datos.mantenimientosDetalle + registro) }
+        registrarEvento("Mantenimientos", "Registró visita técnica: ${servicio} ($fechaLimpia)")
         persistir()
         return true
     }
@@ -1329,5 +1601,10 @@ class CondominioRepository(context: Context) {
         datos.departamentos.flatMap { it.integrantes }.maxOfOrNull { it.id },
         datos.checklistRegistros.flatMap { it.items }.maxOfOrNull { it.id },
         datos.eventos.maxOfOrNull { it.id },
+        datos.reglamento.maxOfOrNull { it.id },
+        datos.telefonosEmergencia.maxOfOrNull { it.id },
+        datos.monedasLavanderia.maxOfOrNull { it.id },
+        datos.reportesDanos.maxOfOrNull { it.id },
+        datos.mantenimientosDetalle.maxOfOrNull { it.id },
     ).maxOrNull() ?: 0L
 }

@@ -279,6 +279,36 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             supabase.postgrest.from("eventos").select { order("id", Order.DESCENDING) }
                 .decodeList<EventoDto>()
         }
+        val reglamento = async {
+            cargarSeguro("reglamento_convivencia") {
+                supabase.postgrest.from("reglamento_convivencia").select { order("orden", Order.ASCENDING) }
+                    .decodeList<ReglamentoDto>()
+            }
+        }
+        val telefonos = async {
+            cargarSeguro("telefonos_emergencia") {
+                supabase.postgrest.from("telefonos_emergencia").select { order("orden", Order.ASCENDING) }
+                    .decodeList<TelefonoEmergenciaDto>()
+            }
+        }
+        val monedas = async {
+            cargarSeguro("monedas_lavanderia") {
+                supabase.postgrest.from("monedas_lavanderia").select { order("id", Order.DESCENDING) }
+                    .decodeList<MonedaLavanderiaDto>()
+            }
+        }
+        val reportesDanos = async {
+            cargarSeguro("reporte_danos_reparaciones") {
+                supabase.postgrest.from("reporte_danos_reparaciones").select { order("id", Order.DESCENDING) }
+                    .decodeList<ReporteDanoDto>()
+            }
+        }
+        val mantenimientosDetalle = async {
+            cargarSeguro("mantenimientos_detalle") {
+                supabase.postgrest.from("mantenimientos_detalle").select { order("id", Order.DESCENDING) }
+                    .decodeList<MantenimientoDetalleDto>()
+            }
+        }
 
         val fotosPreparadas = prepararFotos(fotos.await())
         val fotosReserva = reservaFotos.await().groupBy { it.reservaId }
@@ -322,6 +352,11 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     fechaConfirmacion = dto.fechaConfirmacion?.let { Fechas.aFechaHoraVisible(it) },
                     confirmadoPorNombre = dto.confirmadoPorNombre,
                     entregadoEl = dto.entregadoEl?.let { Fechas.aFechaHoraVisible(it) },
+                    condicion = CondicionPaquete.entries.firstOrNull { c -> c.label == dto.condicion }
+                        ?: CondicionPaquete.NO_PERECIBLE,
+                    personaRecoge = dto.personaRecoge,
+                    autorizadoRecojoPor = dto.autorizadoRecojoPor,
+                    fechaAutorizacionRecojo = dto.fechaAutorizacionRecojo?.let { Fechas.aFechaHoraVisible(it) },
                 )
             },
             visitas = visitas.await().map {
@@ -391,10 +426,13 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     titulo = dto.titulo,
                     depto = dto.depto,
                     estado = EstadoIncidencia.entries.firstOrNull { e -> e.label == dto.estado }
-                        ?: EstadoIncidencia.ABIERTA,
+                        ?: EstadoIncidencia.PENDIENTE,
                     fecha = Fechas.aFechaVisible(dto.fecha),
                     fotos = fotosPreparadas[dto.id].orEmpty(),
                     horaIncidencia = dto.horaIncidencia,
+                    reportadoPorId = dto.reportadoPor.orEmpty(),
+                    reportadoPorNombre = dto.reportadoPorNombre,
+                    deptoReportante = dto.deptoReportante,
                 )
             },
             medidores = medidores.await().map { dto ->
@@ -426,6 +464,9 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     tipo = TipoDirectorio.entries.firstOrNull { t -> t.label == it.tipo }
                         ?: TipoDirectorio.LOCAL_DELIVERY,
                     activo = it.activo,
+                    rubro = it.rubro,
+                    latitud = it.latitud,
+                    longitud = it.longitud,
                 )
             },
             solicitudesServicio = solicitudes.await().map {
@@ -511,6 +552,68 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     rol = it.rol,
                     tipo = it.tipo,
                     detalle = it.detalle,
+                )
+            },
+            reglamento = reglamento.await().map { dto ->
+                ArticuloReglamento(
+                    id = dto.id,
+                    seccion = dto.seccion,
+                    titulo = dto.titulo,
+                    contenido = dto.contenido,
+                    orden = dto.orden,
+                    actualizado = dto.actualizado?.let { Fechas.aFechaHoraVisible(it) }.orEmpty(),
+                )
+            },
+            telefonosEmergencia = telefonos.await().map { dto ->
+                TelefonoEmergencia(
+                    id = dto.id,
+                    nombre = dto.nombre,
+                    telefono = dto.telefono,
+                    categoria = dto.categoria,
+                    notas = dto.notas,
+                    orden = dto.orden,
+                )
+            },
+            monedasLavanderia = monedas.await().map { dto ->
+                MonedaLavanderia(
+                    id = dto.id,
+                    depto = dto.depto,
+                    cantidad = dto.cantidad,
+                    fecha = Fechas.aFechaHoraVisible(dto.fecha),
+                    notas = dto.notas,
+                    precioUnitario = dto.precioUnitario,
+                    liquidado = dto.liquidado,
+                    liquidadoEl = dto.liquidadoEl?.let { Fechas.aFechaHoraVisible(it) },
+                    liquidadoPor = dto.liquidadoPor,
+                    gastoId = dto.gastoId,
+                    registradoPor = dto.registradoPorNombre,
+                )
+            },
+            reportesDanos = reportesDanos.await().map { dto ->
+                ReporteDano(
+                    id = dto.id,
+                    objeto = dto.objeto,
+                    ubicacion = dto.ubicacion,
+                    descripcion = dto.descripcion,
+                    foto = fotoDe(dto.fotoStoragePath, dto.fechaReporte),
+                    estado = EstadoDano.entries.firstOrNull { e -> e.label == dto.estado }
+                        ?: EstadoDano.REPORTADO,
+                    fechaReporte = Fechas.aFechaHoraVisible(dto.fechaReporte),
+                    fechaReparacion = dto.fechaReparacion?.let { Fechas.aFechaHoraVisible(it) },
+                    reportadoPor = dto.reportadoPorNombre,
+                    reparadoPor = dto.reparadoPorNombre.orEmpty(),
+                    creado = dto.creado?.let { Fechas.aFechaHoraVisible(it) }.orEmpty(),
+                )
+            },
+            mantenimientosDetalle = mantenimientosDetalle.await().map { dto ->
+                MantenimientoDetalle(
+                    id = dto.id,
+                    categoria = dto.categoria,
+                    servicio = dto.servicio,
+                    detalle = dto.detalle,
+                    fecha = dto.fecha.take(10),
+                    proximaRecarga = dto.proximaRecarga?.take(10).orEmpty(),
+                    registradoPor = dto.registradoPorNombre,
                 )
             },
         )
@@ -829,6 +932,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
+        condicion: CondicionPaquete,
     ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeGestionarPaquetes()) return false
@@ -849,11 +953,38 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     registradoPor = usuario.id,
                     registradoPorNombre = usuario.nombre,
                     fotoStoragePath = path,
+                    condicion = condicion.label,
                 ),
             ) { select() }.decodeSingle<PaqueteDto>()
             registrarEvento(
                 "Paquete",
-                "Registró ${tipo.label.lowercase()} para Depto. $deptoLimpio ($remLimpio) · destinatario: $destinatarioLimpio",
+                "Registró ${tipo.label.lowercase()} (${condicion.label}) para Depto. $deptoLimpio ($remLimpio) · destinatario: $destinatarioLimpio",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /** El propietario indica quién recogerá su paquete (integrante, inquilino o tercero). */
+    override suspend fun autorizarRecojoPaquete(id: Long, personaRecoge: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeAutorizarRecojoPaquete()) return false
+        val paquete = _data.value.paquetes.firstOrNull { it.id == id } ?: return false
+        if (usuario.depto != paquete.depto) return false
+        if (paquete.estado == EstadoPaquete.ENTREGADO) return false
+        val persona = personaRecoge.trim().ifBlank { return false }
+
+        return ejecutar("autorizarRecojoPaquete") {
+            supabase.postgrest.rpc(
+                "autorizar_recojo_paquete",
+                buildJsonObject {
+                    put("p_id", id)
+                    put("p_persona", persona)
+                },
+            )
+            registrarEvento(
+                "Paquete",
+                "${usuario.nombre} autorizó recojo del paquete del Depto. ${paquete.depto}: $persona",
             )
             recargarSilencioso()
             true
@@ -1241,6 +1372,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         fotos: List<FotoIncidencia>,
     ): Boolean {
         val usuario = _sesion.value ?: return false
+        if (usuario.rol == Rol.CONSERJE) return false
         val tituloLimpio = titulo.trim().ifBlank { return false }
         val lugar = ubicacion.trim().ifBlank { "Común" }
         val horaLimpia = horaIncidencia.trim().ifBlank { return false }
@@ -1253,6 +1385,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     reportadoPor = usuario.id,
                     reportadoPorNombre = usuario.nombre,
                     horaIncidencia = horaLimpia,
+                    deptoReportante = usuario.depto.orEmpty(),
                 ),
             ) { select() }.decodeSingle<IncidenciaDto>()
 
@@ -1274,7 +1407,11 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
     override suspend fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean {
         val usuario = _sesion.value ?: return false
+        if (usuario.rol == Rol.CONSERJE) return false
         val incidencia = _data.value.incidencias.firstOrNull { it.id == id } ?: return false
+        val esSuya = usuario.rol == Rol.ADMIN || incidencia.reportadoPorId == usuario.id ||
+            (usuario.depto != null && incidencia.deptoReportante == usuario.depto)
+        if (!esSuya) return false
 
         return ejecutar("agregarFotoIncidencia") {
             if (!subirYRegistrarFoto(id, foto, usuario)) return@ejecutar false
@@ -1317,22 +1454,23 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
     }
 
-    override suspend fun resolverIncidencia(id: Long): Boolean {
+    /** Solo el administrador cambia el estado de una incidencia. */
+    override suspend fun cambiarEstadoIncidencia(id: Long, estado: EstadoIncidencia): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeResolverIncidencias()) return false
         val incidencia = _data.value.incidencias.firstOrNull { it.id == id } ?: return false
-        if (incidencia.estado == EstadoIncidencia.RESUELTA) return true
+        if (incidencia.estado == estado) return true
 
-        return ejecutar("resolverIncidencia") {
+        return ejecutar("cambiarEstadoIncidencia") {
             supabase.postgrest.from("incidencias").update(
-                { set("estado", EstadoIncidencia.RESUELTA.label) },
+                { set("estado", estado.label) },
             ) {
                 select()
                 filter { eq("id", id) }
             }.decodeSingle<IncidenciaDto>()
             registrarEvento(
                 "Incidencia",
-                "${EstadoIncidencia.ABIERTA.label} → ${EstadoIncidencia.RESUELTA.label}: " +
+                "${incidencia.estado.label} → ${estado.label}: " +
                     "${incidencia.titulo} · Depto. ${incidencia.depto}",
             )
             recargarSilencioso()
@@ -1457,6 +1595,9 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         notas = item.notas.trim(),
                         tipo = item.tipo.label,
                         activo = item.activo,
+                        rubro = item.rubro.trim(),
+                        latitud = item.latitud,
+                        longitud = item.longitud,
                     ),
                 ) { select() }.decodeSingle<DirectorioDto>()
             } else {
@@ -1470,6 +1611,9 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         set("notas", item.notas.trim())
                         set("tipo", item.tipo.label)
                         set("activo", item.activo)
+                        set("rubro", item.rubro.trim())
+                        if (item.latitud != null) set("latitud", item.latitud) else setToNull("latitud")
+                        if (item.longitud != null) set("longitud", item.longitud) else setToNull("longitud")
                     },
                 ) {
                     select()
@@ -1490,6 +1634,267 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         return ejecutar("eliminarDirectorio") {
             supabase.postgrest.from("directorio").delete { filter { eq("id", id) } }
             registrarEvento("Directorio", "Eliminó contacto: ${item.nombre}")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ REGLAMENTO Y POLÍTICAS DE CONVIVENCIA ============ */
+
+    override suspend fun guardarArticuloReglamento(articulo: ArticuloReglamento): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarReglamento()) return false
+        val seccion = articulo.seccion.trim().ifBlank { "General" }
+        val titulo = articulo.titulo.trim().ifBlank { return false }
+        val contenido = articulo.contenido.trim().ifBlank { return false }
+        val orden = if (articulo.orden == 0) {
+            (_data.value.reglamento.maxOfOrNull { it.orden } ?: 0) + 1
+        } else {
+            articulo.orden
+        }
+
+        return ejecutar("guardarArticuloReglamento") {
+            if (articulo.id == 0L) {
+                supabase.postgrest.from("reglamento_convivencia").insert(
+                    ReglamentoUpsert(
+                        seccion = seccion,
+                        titulo = titulo,
+                        contenido = contenido,
+                        orden = orden,
+                    ),
+                ) { select() }.decodeSingle<ReglamentoDto>()
+            } else {
+                supabase.postgrest.from("reglamento_convivencia").update(
+                    {
+                        set("seccion", seccion)
+                        set("titulo", titulo)
+                        set("contenido", contenido)
+                        set("orden", orden)
+                        set("actualizado", Fechas.ahoraIso())
+                    },
+                ) {
+                    select()
+                    filter { eq("id", articulo.id) }
+                }.decodeSingle<ReglamentoDto>()
+            }
+            registrarEvento("Reglamento", "Guardó artículo: $titulo")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun eliminarArticuloReglamento(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarReglamento()) return false
+        val articulo = _data.value.reglamento.firstOrNull { it.id == id } ?: return false
+
+        return ejecutar("eliminarArticuloReglamento") {
+            supabase.postgrest.from("reglamento_convivencia").delete { filter { eq("id", id) } }
+            registrarEvento("Reglamento", "Eliminó artículo: ${articulo.titulo}")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ TELÉFONOS DE EMERGENCIA ============ */
+
+    override suspend fun guardarTelefonoEmergencia(telefono: TelefonoEmergencia): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarTelefonosEmergencia()) return false
+        val nombre = telefono.nombre.trim().ifBlank { return false }
+        val numero = telefono.telefono.trim().ifBlank { return false }
+        val orden = if (telefono.orden == 0) {
+            (_data.value.telefonosEmergencia.maxOfOrNull { it.orden } ?: 0) + 1
+        } else {
+            telefono.orden
+        }
+
+        return ejecutar("guardarTelefonoEmergencia") {
+            if (telefono.id == 0L) {
+                supabase.postgrest.from("telefonos_emergencia").insert(
+                    TelefonoEmergenciaUpsert(
+                        nombre = nombre,
+                        telefono = numero,
+                        categoria = telefono.categoria.trim().ifBlank { "Emergencia" },
+                        notas = telefono.notas.trim(),
+                        orden = orden,
+                    ),
+                ) { select() }.decodeSingle<TelefonoEmergenciaDto>()
+            } else {
+                supabase.postgrest.from("telefonos_emergencia").update(
+                    {
+                        set("nombre", nombre)
+                        set("telefono", numero)
+                        set("categoria", telefono.categoria.trim().ifBlank { "Emergencia" })
+                        set("notas", telefono.notas.trim())
+                        set("orden", orden)
+                    },
+                ) {
+                    select()
+                    filter { eq("id", telefono.id) }
+                }.decodeSingle<TelefonoEmergenciaDto>()
+            }
+            registrarEvento("Emergencias", "Guardó teléfono: $nombre")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun eliminarTelefonoEmergencia(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeGestionarTelefonosEmergencia()) return false
+        val telefono = _data.value.telefonosEmergencia.firstOrNull { it.id == id } ?: return false
+
+        return ejecutar("eliminarTelefonoEmergencia") {
+            supabase.postgrest.from("telefonos_emergencia").delete { filter { eq("id", id) } }
+            registrarEvento("Emergencias", "Eliminó teléfono: ${telefono.nombre}")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ MONEDAS DE LAVANDERÍA ============ */
+
+    override suspend fun registrarMonedasLavanderia(depto: String, cantidad: Int, notas: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarMonedasLavanderia()) return false
+        val deptoLimpio = depto.trim().ifBlank { return false }
+        if (cantidad <= 0) return false
+        if (_data.value.departamentos.none { it.numero == deptoLimpio }) return false
+
+        return ejecutar("registrarMonedasLavanderia") {
+            supabase.postgrest.from("monedas_lavanderia").insert(
+                MonedaLavanderiaInsert(
+                    depto = deptoLimpio,
+                    cantidad = cantidad,
+                    notas = notas.trim(),
+                    registradoPor = usuario.id,
+                    registradoPorNombre = usuario.nombre,
+                ),
+            ) { select() }.decodeSingle<MonedaLavanderiaDto>()
+            registrarEvento("Lavandería", "Registró $cantidad moneda(s) para Depto. $deptoLimpio")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun liquidarMonedasLavanderia(depto: String, precioPorMoneda: Double): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeLiquidarMonedasLavanderia()) return false
+        if (precioPorMoneda <= 0.0) return false
+        val pendientes = _data.value.monedasLavanderia.filter { it.depto == depto && !it.liquidado }
+        if (pendientes.isEmpty()) return false
+        val totalMonedas = pendientes.sumOf { it.cantidad }
+        val monto = totalMonedas * precioPorMoneda
+
+        return ejecutar("liquidarMonedasLavanderia") {
+            // RPC SECURITY DEFINER: genera la cuota en gastos y marca el lote como liquidado.
+            supabase.postgrest.rpc(
+                "liquidar_monedas_lavanderia",
+                buildJsonObject {
+                    put("p_depto", depto)
+                    put("p_precio", precioPorMoneda)
+                },
+            )
+            registrarEvento(
+                "Lavandería",
+                "Liquidó $totalMonedas moneda(s) del Depto. $depto · S/ ${formatearMonto(monto)} (cuota generada)",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ LUMINARIAS DAÑADAS / OBJETOS AVERIADOS ============ */
+
+    override suspend fun reportarDano(
+        objeto: String,
+        ubicacion: String,
+        descripcion: String,
+        foto: FotoIncidencia,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeReportarDanos()) return false
+        val objetoLimpio = objeto.trim().ifBlank { return false }
+        val ubicacionLimpia = ubicacion.trim().ifBlank { return false }
+        if (foto.archivo.isBlank()) return false
+
+        return ejecutar("reportarDano") {
+            val path = subirFotoPara(usuario, "danos", foto) ?: return@ejecutar false
+            supabase.postgrest.from("reporte_danos_reparaciones").insert(
+                ReporteDanoInsert(
+                    objeto = objetoLimpio,
+                    ubicacion = ubicacionLimpia,
+                    descripcion = descripcion.trim(),
+                    fotoStoragePath = path,
+                    reportadoPor = usuario.id,
+                    reportadoPorNombre = usuario.nombre,
+                ),
+            ) { select() }.decodeSingle<ReporteDanoDto>()
+            registrarEvento("Daños", "Reportó daño: $objeto"
+                + " ($ubicacionLimpia) con foto")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun marcarDanoReparado(id: Long): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeResolverDanos()) return false
+        val reporte = _data.value.reportesDanos.firstOrNull { it.id == id } ?: return false
+        if (reporte.estado == EstadoDano.REPARADO) return true
+
+        return ejecutar("marcarDanoReparado") {
+            supabase.postgrest.from("reporte_danos_reparaciones").update(
+                {
+                    set("estado", EstadoDano.REPARADO.label)
+                    set("fecha_reparacion", Fechas.ahoraIso())
+                    set("reparado_por", usuario.id)
+                    set("reparado_por_nombre", usuario.nombre)
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<ReporteDanoDto>()
+            registrarEvento("Daños", "Marcó como REPARADO: ${reporte.objeto} (${reporte.ubicacion})")
+            recargarSilencioso()
+            true
+        }
+    }
+
+    /* ============ MANTENIMIENTOS TÉCNICOS DETALLADOS ============ */
+
+    override suspend fun registrarMantenimientoDetalle(
+        categoria: String,
+        servicio: String,
+        detalle: String,
+        fecha: String,
+        proximaRecarga: String,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeRegistrarMantenimientoDetalle()) return false
+        if (servicio.isBlank()) return false
+        val fechaDb = Fechas.fechaParaDb(fecha) ?: Fechas.hoy()
+        val proximaDb = if (servicio == "EXTINTORES_RECARGA") {
+            Fechas.fechaParaDb(proximaRecarga) ?: return false
+        } else {
+            null
+        }
+        if (servicio == "EXTINTORES_RECARGA" && detalle.isBlank()) return false
+
+        return ejecutar("registrarMantenimientoDetalle") {
+            supabase.postgrest.from("mantenimientos_detalle").insert(
+                MantenimientoDetalleInsert(
+                    categoria = categoria.trim(),
+                    servicio = servicio.trim(),
+                    detalle = detalle.trim(),
+                    fecha = fechaDb,
+                    proximaRecarga = proximaDb,
+                    registradoPor = usuario.id,
+                    registradoPorNombre = usuario.nombre,
+                ),
+            ) { select() }.decodeSingle<MantenimientoDetalleDto>()
+            registrarEvento("Mantenimientos", "Registró visita técnica: $servicio ($fechaDb)")
             recargarSilencioso()
             true
         }

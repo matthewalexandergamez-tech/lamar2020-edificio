@@ -69,6 +69,12 @@ enum class AppDestination(
         icon = Icons.Filled.Warning,
         roles = setOf(Rol.CONSERJE),
     ),
+    MANTENIMIENTOS_TECNICOS(
+        route = "mantenimientos_tecnicos",
+        label = "Mantenimientos técnicos",
+        icon = Icons.Filled.Build,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE),
+    ),
     MEDIDORES(
         route = "medidores",
         label = "Medidores",
@@ -85,6 +91,18 @@ enum class AppDestination(
         route = "directorio",
         label = "Directorio y servicios",
         icon = Icons.Filled.Phone,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
+    ),
+    TELEFONOS_EMERGENCIA(
+        route = "telefonos_emergencia",
+        label = "Teléfonos de emergencia",
+        icon = Icons.Filled.Phone,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
+    ),
+    PLANO_COMERCIAL(
+        route = "plano_comercial",
+        label = "Plano comercial",
+        icon = Icons.Filled.Home,
         roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     CHECKLIST(
@@ -115,6 +133,18 @@ enum class AppDestination(
         route = "incidencias",
         label = "Incidencias",
         icon = Icons.Filled.Build,
+        roles = setOf(Rol.ADMIN, Rol.PROPIETARIO, Rol.INQUILINO),
+    ),
+    DANOS(
+        route = "danos",
+        label = "Daños y reparaciones",
+        icon = Icons.Filled.Warning,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE),
+    ),
+    REGLAMENTO(
+        route = "reglamento",
+        label = "Reglamento y convivencia",
+        icon = Icons.Filled.Info,
         roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     BITACORA(

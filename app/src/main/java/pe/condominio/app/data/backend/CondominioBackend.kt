@@ -2,16 +2,20 @@ package pe.condominio.app.data.backend
 
 import kotlinx.coroutines.flow.StateFlow
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.ArticuloReglamento
 import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.CondicionPaquete
 import pe.condominio.app.data.model.Departamento
 import pe.condominio.app.data.model.Directorio
 import pe.condominio.app.data.model.EstadoEntrega
+import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoReserva
 import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
 import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.TelefonoEmergencia
 import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
@@ -51,9 +55,11 @@ interface CondominioBackend {
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
+        condicion: CondicionPaquete = CondicionPaquete.NO_PERECIBLE,
     ): Boolean
     suspend fun confirmarRecepcionPaquete(id: Long): Boolean
     suspend fun entregarPaquete(id: Long): Boolean
+    suspend fun autorizarRecojoPaquete(id: Long, personaRecoge: String): Boolean
 
     suspend fun registrarVisita(
         visitante: String,
@@ -99,8 +105,29 @@ interface CondominioBackend {
         fotos: List<FotoIncidencia>,
     ): Boolean
     suspend fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean
-    suspend fun resolverIncidencia(id: Long): Boolean
+    suspend fun cambiarEstadoIncidencia(id: Long, estado: EstadoIncidencia): Boolean
     suspend fun purgarFotosAhora(): Int
+
+    suspend fun guardarArticuloReglamento(articulo: ArticuloReglamento): Boolean
+    suspend fun eliminarArticuloReglamento(id: Long): Boolean
+    suspend fun guardarTelefonoEmergencia(telefono: TelefonoEmergencia): Boolean
+    suspend fun eliminarTelefonoEmergencia(id: Long): Boolean
+    suspend fun registrarMonedasLavanderia(depto: String, cantidad: Int, notas: String): Boolean
+    suspend fun liquidarMonedasLavanderia(depto: String, precioPorMoneda: Double): Boolean
+    suspend fun reportarDano(
+        objeto: String,
+        ubicacion: String,
+        descripcion: String,
+        foto: FotoIncidencia,
+    ): Boolean
+    suspend fun marcarDanoReparado(id: Long): Boolean
+    suspend fun registrarMantenimientoDetalle(
+        categoria: String,
+        servicio: String,
+        detalle: String,
+        fecha: String,
+        proximaRecarga: String,
+    ): Boolean
 
     suspend fun guardarMedidor(medidor: Medidor): Boolean
     suspend fun publicarMedidor(id: Long, costo: Double?, notas: String, generarCargo: Boolean): Boolean

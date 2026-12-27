@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,15 +40,21 @@ import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.MonedaLavanderia
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.TipoMedidor
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.domain.enPeriodo
 import pe.condominio.app.domain.formatearConsumo
 import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.formatearSoles
 import pe.condominio.app.domain.medidoresVisibles
+import pe.condominio.app.domain.monedasLavanderiaVisibles
+import pe.condominio.app.domain.periodoCorte
+import pe.condominio.app.domain.puedeLiquidarMonedasLavanderia
 import pe.condominio.app.domain.puedePublicarMedidores
 import pe.condominio.app.domain.puedeRegistrarMedidores
+import pe.condominio.app.domain.puedeRegistrarMonedasLavanderia
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
@@ -69,8 +76,359 @@ import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
 
+private const val TAB_MEDIDORES = "Medidores"
+private const val TAB_LAVANDERIA = "Monedas de lavandería"
+
 @Composable
 fun MedidoresScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
+    var seccion by rememberSaveable { mutableStateOf(TAB_MEDIDORES) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (seccion == TAB_MEDIDORES) {
+                SmallPrimaryButton(
+                    texto = TAB_MEDIDORES,
+                    onClick = {},
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                SmallSecondaryButton(
+                    texto = TAB_MEDIDORES,
+                    onClick = { seccion = TAB_MEDIDORES },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (seccion == TAB_LAVANDERIA) {
+                SmallPrimaryButton(
+                    texto = TAB_LAVANDERIA,
+                    onClick = {},
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                SmallSecondaryButton(
+                    texto = TAB_LAVANDERIA,
+                    onClick = { seccion = TAB_LAVANDERIA },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (seccion == TAB_LAVANDERIA) {
+            LavanderiaContenido(data = data, sesion = sesion, viewModel = viewModel)
+        } else {
+            MedidoresContenido(data = data, sesion = sesion, viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun LavanderiaContenido(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
+    val context = LocalContext.current
+    val departamentos = remember(data.departamentos) { data.departamentos.map { it.numero } }
+    val corte = remember { periodoCorte() }
+    val monedas = remember(data.monedasLavanderia, sesion) {
+        data.monedasLavanderiaVisibles(sesion).sortedByDescending { it.id }
+    }
+    val monedasCorte = remember(monedas, corte) { monedas.enPeriodo(corte) }
+    val pendientesCorte = remember(monedasCorte) { monedasCorte.filter { !it.liquidado } }
+    val pendientesPorDepto = remember(pendientesCorte) {
+        pendientesCorte.groupBy { it.depto }
+            .mapValues { (_, lista) -> lista.sumOf { it.cantidad } }
+            .toSortedMap()
+    }
+    val puedeRegistrar = sesion.rol.puedeRegistrarMonedasLavanderia()
+    val puedeLiquidar = sesion.rol.puedeLiquidarMonedasLavanderia()
+
+    var depto by rememberSaveable { mutableStateOf(departamentos.firstOrNull() ?: "101") }
+    var cantidad by rememberSaveable { mutableStateOf("") }
+    var notas by rememberSaveable { mutableStateOf("") }
+    var precio by rememberSaveable { mutableStateOf("1.00") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            ScreenHeader(
+                titulo = "Medidores y consumos",
+                subtitulo = "Monedas de lavandería · corte mensual del 13 del mes anterior al 12 del mes actual.",
+            )
+        }
+        item {
+            AppCard {
+                Text(
+                    text = "Periodo de corte vigente",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Del ${corte.inicio} al ${corte.fin} (hasta el día 12)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Conserjería registra cada entrega de monedas por departamento; administración liquida el lote (" +
+                        "genera la cuota en Gastos y cuotas) y reinicia el contador.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                )
+            }
+        }
+
+        if (puedeRegistrar) {
+            item {
+                FormCard("Registrar entrega de monedas") {
+                    SelectorField(
+                        label = "Departamento",
+                        selected = depto,
+                        options = departamentos,
+                        onSelect = { depto = it },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    AppTextField(
+                        value = cantidad,
+                        onValueChange = { texto -> cantidad = texto.filter { it.isDigit() } },
+                        label = "Cantidad de monedas *",
+                        placeholder = "Ej. 4",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    AppTextField(
+                        value = notas,
+                        onValueChange = { notas = it },
+                        label = "Notas (opcional)",
+                        placeholder = "Ej. Lavado y secado",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    PrimaryButton(
+                        texto = "Registrar entrega",
+                        onClick = {
+                            val n = cantidad.trim().toIntOrNull()
+                            if (n == null || n <= 0) {
+                                Toast.makeText(context, "Ingresa una cantidad mayor a cero", Toast.LENGTH_SHORT).show()
+                                return@PrimaryButton
+                            }
+                            viewModel.registrarMonedasLavanderia(depto, n, notas) { ok ->
+                                if (ok) {
+                                    cantidad = ""
+                                    notas = ""
+                                    Toast.makeText(context, "Entrega registrada", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "No se pudo registrar la entrega", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = cantidad.isNotBlank(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "La fecha y hora se registran automáticamente.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextoSecundario,
+                    )
+                }
+            }
+        }
+
+        if (puedeLiquidar) {
+            item {
+                FormCard("Resumen contable y liquidación") {
+                    val precioValor = precio.trim().replace(',', '.').toDoubleOrNull()
+                    Text(
+                        text = "Monedas pendientes del periodo: ${pendientesPorDepto.values.sum()}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextoPrincipal,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val totalLiquidado = monedasCorte.filter { it.liquidado }.sumOf { it.cantidad }
+                    Text(
+                        text = "Monedas liquidadas en el periodo: $totalLiquidado",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextoSecundario,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AppTextField(
+                        value = precio,
+                        onValueChange = { precio = it },
+                        label = "Precio por moneda S/ *",
+                        placeholder = "Ej. 1.00",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (pendientesPorDepto.isEmpty()) {
+                        Text(
+                            text = "No hay monedas pendientes por liquidar en este corte.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextoSecundario,
+                        )
+                    } else {
+                        pendientesPorDepto.forEach { (deptoPend, total) ->
+                            val monto = if (precioValor != null && precioValor > 0) total * precioValor else 0.0
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Depto. $deptoPend · $total moneda(s)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextoPrincipal,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = if (monto > 0) "Cargo estimado: ${formatearSoles(monto)}" else "Define el precio por moneda",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextoSecundario,
+                                    )
+                                }
+                                SmallPrimaryButton(
+                                    texto = "Liquidar",
+                                    onClick = {
+                                        val p = precioValor
+                                        if (p == null || p <= 0) {
+                                            Toast.makeText(context, "Ingresa un precio por moneda válido", Toast.LENGTH_SHORT).show()
+                                            return@SmallPrimaryButton
+                                        }
+                                        viewModel.liquidarMonedasLavanderia(deptoPend, p) { ok ->
+                                            Toast.makeText(
+                                                context,
+                                                if (ok) {
+                                                    "Lote liquidado: cuota de ${formatearSoles(total * p)} agregada a Gastos"
+                                                } else {
+                                                    "No se pudo liquidar el lote"
+                                                },
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    },
+                                    enabled = precioValor != null && precioValor > 0,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (sesion.rol == Rol.PROPIETARIO) {
+            item {
+                FormCard("Tus monedas de lavandería") {
+                    val pendientesPropias = pendientesPorDepto[sesion.depto] ?: 0
+                    Text(
+                        text = "Monedas acumuladas pendientes de liquidar: $pendientesPropias",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextoPrincipal,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Cuando administración liquida el periodo, el monto se suma a tu cuota mensual y el contador vuelve a cero.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextoSecundario,
+                    )
+                }
+            }
+        }
+
+        if (monedasCorte.isEmpty()) {
+            item { AppCard { EmptyState("Sin monedas registradas en este periodo de corte.") } }
+        }
+
+        val tituloHistorial = if (sesion.rol == Rol.PROPIETARIO) {
+            "Historial de consumos de lavandería"
+        } else {
+            "Entregas registradas en el periodo"
+        }
+        if (monedasCorte.isNotEmpty()) {
+            item {
+                Text(
+                    text = tituloHistorial,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        items(monedasCorte, key = { it.id }) { moneda ->
+            MonedaLavanderiaCard(moneda = moneda, mostrarDepto = sesion.rol != Rol.PROPIETARIO)
+        }
+        if (monedas.any { !monedasCorte.contains(it) }) {
+            item {
+                Text(
+                    text = "Historial anterior",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            items(monedas.filter { m -> monedasCorte.none { it.id == m.id } }, key = { it.id }) { moneda ->
+                MonedaLavanderiaCard(moneda = moneda, mostrarDepto = sesion.rol != Rol.PROPIETARIO)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonedaLavanderiaCard(moneda: MonedaLavanderia, mostrarDepto: Boolean) {
+    AppCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (mostrarDepto) "Depto. ${moneda.depto} · ${moneda.cantidad} moneda(s)" else "${moneda.cantidad} moneda(s)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = moneda.fecha + if (moneda.registradoPor.isNotBlank()) " · ${moneda.registradoPor}" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                )
+                if (moneda.notas.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = moneda.notas,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextoSecundario,
+                    )
+                }
+                if (moneda.liquidado) {
+                    Spacer(Modifier.height(2.dp))
+                    val unitario = moneda.precioUnitario
+                    val textoMonto = if (unitario != null) " · ${formatearSoles(unitario * moneda.cantidad)}" else ""
+                    Text(
+                        text = "Liquidado ${moneda.liquidadoEl.orEmpty()}$textoMonto",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = pe.condominio.app.ui.theme.ExitoTexto,
+                    )
+                }
+            }
+            StatusPill(
+                texto = if (moneda.liquidado) "Liquidado" else "Pendiente",
+                tipo = if (moneda.liquidado) EstadoPill.OK else EstadoPill.PENDIENTE,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MedidoresContenido(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
     val context = LocalContext.current
     val puedeRegistrar = sesion.rol.puedeRegistrarMedidores()
     val puedePublicar = sesion.rol.puedePublicarMedidores()

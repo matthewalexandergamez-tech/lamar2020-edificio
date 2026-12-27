@@ -2,7 +2,13 @@ package pe.condominio.app.domain
 
 import pe.condominio.app.data.model.Anuncio
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.ArticuloReglamento
 import pe.condominio.app.data.model.Catalogos
+import pe.condominio.app.data.model.Directorio
+import pe.condominio.app.data.model.MantenimientoDetalle
+import pe.condominio.app.data.model.MonedaLavanderia
+import pe.condominio.app.data.model.ReporteDano
+import pe.condominio.app.data.model.TelefonoEmergencia
 import pe.condominio.app.data.model.ChecklistRegistro
 import pe.condominio.app.data.model.Compra
 import pe.condominio.app.data.model.Departamento
@@ -41,7 +47,11 @@ fun Rol.puedeGestionarUsuarios(): Boolean = this == Rol.ADMIN
 /** Admin y conserje pueden crear cuentas manualmente (el conserje no puede crear admins). */
 fun Rol.puedeCrearUsuarios(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
 
-fun Rol.puedeGestionarPaquetes(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+/** Solo el conserje registra y entrega paquetes; el admin únicamente visualiza. */
+fun Rol.puedeGestionarPaquetes(): Boolean = this == Rol.CONSERJE
+
+/** Solo el propietario del departamento autoriza quién recoge su paquete. */
+fun Rol.puedeAutorizarRecojoPaquete(): Boolean = this == Rol.PROPIETARIO
 
 /** Conserje (y admin) pueden registrar el ingreso directo de visitas. */
 fun Rol.puedeRegistrarVisitas(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
@@ -66,10 +76,33 @@ fun Rol.puedeGestionarGastos(): Boolean = this == Rol.ADMIN
 
 fun Rol.puedePublicarAnuncios(): Boolean = this == Rol.ADMIN
 
+/** Solo el administrador coloca y cambia el estado de las incidencias. */
 fun Rol.puedeResolverIncidencias(): Boolean = this == Rol.ADMIN
+
+/** El reglamento solo lo administra el conserje; todos los roles lo leen. */
+fun Rol.puedeGestionarReglamento(): Boolean = this == Rol.CONSERJE
+
+/** Teléfonos de emergencia: los alimenta el conserje, todos los consultan. */
+fun Rol.puedeGestionarTelefonosEmergencia(): Boolean = this == Rol.CONSERJE
+
+/** Monedas de lavandería: conserje registra, admin liquida/cobra, propietario consulta. */
+fun Rol.puedeRegistrarMonedasLavanderia(): Boolean = this == Rol.CONSERJE
+
+fun Rol.puedeLiquidarMonedasLavanderia(): Boolean = this == Rol.ADMIN
+
+/** Reporte de luminarias/objetos averiados: conserje reporta, admin repara. */
+fun Rol.puedeReportarDanos(): Boolean = this == Rol.CONSERJE
+
+fun Rol.puedeResolverDanos(): Boolean = this == Rol.ADMIN
+
+/** Mantenimientos técnicos detallados: conserje registra, admin revisa reporte. */
+fun Rol.puedeRegistrarMantenimientoDetalle(): Boolean = this == Rol.CONSERJE
 
 /** Admin y conserje mantienen el padrón de residentes. */
 fun Rol.puedeGestionarPadron(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+
+/** Plano comercial: el conserje lo administra; todos lo consultan con ruta GPS. */
+fun Rol.puedeGestionarLocalesComerciales(): Boolean = this == Rol.CONSERJE
 
 /** Admin y conserje registran lecturas; solo el admin publica costos. */
 fun Rol.puedeRegistrarMedidores(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
@@ -159,7 +192,86 @@ fun AppData.gastosVisibles(usuario: Usuario): List<Gasto> = when {
     else -> gastos.filter { it.depto == usuario.depto }
 }
 
-fun AppData.incidenciasVisibles(@Suppress("UNUSED_PARAMETER") usuario: Usuario): List<Incidencia> = incidencias
+/**
+ * Privacidad de incidencias: solo el admin y el departamento del residente que reportó.
+ * El conserje no ve las incidencias de los residentes (usa el módulo de daños).
+ */
+fun AppData.incidenciasVisibles(usuario: Usuario): List<Incidencia> = when (usuario.rol) {
+    Rol.ADMIN -> incidencias
+    Rol.CONSERJE -> emptyList()
+    else -> incidencias.filter { incidencia ->
+        incidencia.reportadoPorId == usuario.id ||
+            (usuario.depto != null && incidencia.deptoReportante == usuario.depto) ||
+            (incidencia.deptoReportante.isBlank() && usuario.depto != null && incidencia.depto == usuario.depto)
+    }
+}
+
+fun AppData.reglamentoVisible(): List<ArticuloReglamento> =
+    reglamento.sortedWith(compareBy({ it.orden }, { it.id }))
+
+fun AppData.telefonosEmergenciaVisibles(): List<TelefonoEmergencia> =
+    telefonosEmergencia.sortedWith(compareBy({ it.orden }, { it.id }))
+
+fun AppData.localesComerciales(): List<Directorio> =
+    directorio.filter { it.activo && it.latitud != null && it.longitud != null }
+
+/** Monedas de lavandería visibles: admin y conserje ven todo; el propietario solo su depto. */
+fun AppData.monedasLavanderiaVisibles(usuario: Usuario): List<MonedaLavanderia> = when (usuario.rol) {
+    Rol.ADMIN, Rol.CONSERJE -> monedasLavanderia
+    Rol.PROPIETARIO -> monedasLavanderia.filter { it.depto == usuario.depto }
+    Rol.INQUILINO -> emptyList()
+}
+
+/** Monedas entregadas y aún no liquidadas (acumulado del periodo de corte) por departamento. */
+fun List<MonedaLavanderia>.pendientesPorDepto(depto: String): List<MonedaLavanderia> =
+    filter { it.depto == depto && !it.liquidado }
+
+fun List<MonedaLavanderia>.monedasPendientes(depto: String): Int =
+    pendientesPorDepto(depto).sumOf { it.cantidad }
+
+fun AppData.reportesDanosVisibles(usuario: Usuario): List<ReporteDano> =
+    if (usuario.rol == Rol.ADMIN || usuario.rol == Rol.CONSERJE) reportesDanos else emptyList()
+
+fun AppData.mantenimientosDetalleVisibles(usuario: Usuario): List<MantenimientoDetalle> =
+    if (usuario.rol == Rol.ADMIN || usuario.rol == Rol.CONSERJE) mantenimientosDetalle else emptyList()
+
+data class PeriodoCorte(val inicio: LocalDate, val fin: LocalDate) {
+    val label: String get() = "${inicio} al ${fin}"
+}
+
+/**
+ * Corte mensual de consumos/lavandería: del día 13 del mes anterior al 12 del mes actual.
+ * Si la fecha es posterior al 12, el periodo vigente ya es el que cierra el 12 del mes siguiente.
+ */
+fun periodoCorte(fecha: LocalDate = LocalDate.now()): PeriodoCorte {
+    val fin = if (fecha.dayOfMonth <= 12) {
+        fecha.withDayOfMonth(12)
+    } else {
+        fecha.plusMonths(1).withDayOfMonth(12)
+    }
+    val inicio = fin.minusMonths(1).withDayOfMonth(13)
+    return PeriodoCorte(inicio, fin)
+}
+
+/** Filtra las fechas "yyyy-MM-dd" (o "yyyy-MM-dd HH:mm") dentro del periodo de corte. */
+fun List<MonedaLavanderia>.enPeriodo(periodo: PeriodoCorte): List<MonedaLavanderia> =
+    filter { moneda ->
+        val fecha = moneda.fecha.take(10)
+        fecha >= periodo.inicio.toString() && fecha <= periodo.fin.toString()
+    }
+
+/** Último control de extintores con próxima recarga vencida o dentro de [diasAlerta] días. */
+fun AppData.alertaExtintores(hoy: LocalDate = LocalDate.now(), diasAlerta: Long = 30): MantenimientoDetalle? {
+    val ultimo = mantenimientosDetalle
+        .filter { it.servicio == "EXTINTORES_RECARGA" && it.proximaRecarga.isNotBlank() }
+        .maxByOrNull { it.id }
+        ?: return null
+    val fecha = runCatching { LocalDate.parse(ultimo.proximaRecarga.take(10)) }.getOrNull() ?: return null
+    return if (!fecha.isAfter(hoy.plusDays(diasAlerta))) ultimo else null
+}
+
+/** Últimas 20 entradas de paquetería para la vista del propietario. */
+fun List<Paquete>.ultimas20(): List<Paquete> = sortedByDescending { it.id }.take(20)
 
 fun AppData.anunciosVisibles(@Suppress("UNUSED_PARAMETER") usuario: Usuario): List<Anuncio> = anuncios
 

@@ -75,6 +75,10 @@ data class PaqueteDto(
     @SerialName("fecha_confirmacion") val fechaConfirmacion: String? = null,
     @SerialName("confirmado_por_nombre") val confirmadoPorNombre: String = "",
     @SerialName("entregado_el") val entregadoEl: String? = null,
+    val condicion: String = "NO_PERECIBLE",
+    @SerialName("persona_recoge") val personaRecoge: String = "",
+    @SerialName("autorizado_recojo_por") val autorizadoRecojoPor: String = "",
+    @SerialName("fecha_autorizacion_recojo") val fechaAutorizacionRecojo: String? = null,
 )
 
 @Serializable
@@ -142,10 +146,12 @@ data class IncidenciaDto(
     val id: Long,
     val titulo: String,
     val depto: String = "Común",
-    val estado: String = "Abierta",
+    val estado: String = "Pendiente",
     val fecha: String,
     @SerialName("reportado_por_nombre") val reportadoPorNombre: String = "",
     @SerialName("hora_incidencia") val horaIncidencia: String = "",
+    @SerialName("reportado_por") val reportadoPor: String? = null,
+    @SerialName("depto_reportante") val deptoReportante: String = "",
 )
 
 @Serializable
@@ -184,6 +190,71 @@ data class DirectorioDto(
     val notas: String = "",
     val tipo: String = "Local / delivery",
     val activo: Boolean = true,
+    val rubro: String = "",
+    val latitud: Double? = null,
+    val longitud: Double? = null,
+)
+
+@Serializable
+data class ReglamentoDto(
+    val id: Long,
+    val seccion: String = "General",
+    val titulo: String,
+    val contenido: String,
+    val orden: Int = 0,
+    val actualizado: String? = null,
+)
+
+@Serializable
+data class TelefonoEmergenciaDto(
+    val id: Long,
+    val nombre: String,
+    val telefono: String,
+    val categoria: String = "Emergencia",
+    val notas: String = "",
+    val orden: Int = 0,
+)
+
+@Serializable
+data class MonedaLavanderiaDto(
+    val id: Long,
+    val depto: String,
+    val cantidad: Int,
+    val fecha: String,
+    val notas: String = "",
+    @SerialName("precio_unitario") val precioUnitario: Double? = null,
+    val liquidado: Boolean = false,
+    @SerialName("liquidado_el") val liquidadoEl: String? = null,
+    @SerialName("liquidado_por") val liquidadoPor: String = "",
+    @SerialName("gasto_id") val gastoId: Long? = null,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
+)
+
+@Serializable
+data class ReporteDanoDto(
+    val id: Long,
+    val objeto: String,
+    val ubicacion: String,
+    val descripcion: String = "",
+    @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val estado: String = "Reportado",
+    @SerialName("fecha_reporte") val fechaReporte: String,
+    @SerialName("fecha_reparacion") val fechaReparacion: String? = null,
+    @SerialName("reportado_por_nombre") val reportadoPorNombre: String = "",
+    @SerialName("reparado_por_nombre") val reparadoPorNombre: String? = null,
+    val creado: String? = null,
+)
+
+@Serializable
+data class MantenimientoDetalleDto(
+    val id: Long,
+    val categoria: String,
+    val servicio: String,
+    val detalle: String = "",
+    val fecha: String,
+    @SerialName("proxima_recarga") val proximaRecarga: String? = null,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String = "",
+    val creado: String? = null,
 )
 
 @Serializable
@@ -324,6 +395,7 @@ data class PaqueteInsert(
     @SerialName("registrado_por") val registradoPor: String,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String,
     @SerialName("foto_storage_path") val fotoStoragePath: String? = null,
+    val condicion: String = "NO_PERECIBLE",
 )
 
 @Serializable
@@ -384,10 +456,11 @@ data class AnuncioInsert(
 data class IncidenciaInsert(
     val titulo: String,
     val depto: String = "Común",
-    val estado: String = "Abierta",
+    val estado: String = "Pendiente",
     @SerialName("reportado_por") val reportadoPor: String,
     @SerialName("reportado_por_nombre") val reportadoPorNombre: String,
     @SerialName("hora_incidencia") val horaIncidencia: String = "",
+    @SerialName("depto_reportante") val deptoReportante: String = "",
 )
 
 @Serializable
@@ -424,6 +497,57 @@ data class DirectorioInsert(
     val notas: String = "",
     val tipo: String,
     val activo: Boolean? = null,
+    val rubro: String = "",
+    val latitud: Double? = null,
+    val longitud: Double? = null,
+)
+
+@Serializable
+data class ReglamentoUpsert(
+    val seccion: String,
+    val titulo: String,
+    val contenido: String,
+    val orden: Int = 0,
+)
+
+@Serializable
+data class TelefonoEmergenciaUpsert(
+    val nombre: String,
+    val telefono: String,
+    val categoria: String = "Emergencia",
+    val notas: String = "",
+    val orden: Int = 0,
+)
+
+@Serializable
+data class MonedaLavanderiaInsert(
+    val depto: String,
+    val cantidad: Int,
+    val notas: String = "",
+    @SerialName("registrado_por") val registradoPor: String,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String,
+)
+
+@Serializable
+data class ReporteDanoInsert(
+    val objeto: String,
+    val ubicacion: String,
+    val descripcion: String = "",
+    @SerialName("foto_storage_path") val fotoStoragePath: String,
+    val estado: String = "Reportado",
+    @SerialName("reportado_por") val reportadoPor: String,
+    @SerialName("reportado_por_nombre") val reportadoPorNombre: String,
+)
+
+@Serializable
+data class MantenimientoDetalleInsert(
+    val categoria: String,
+    val servicio: String,
+    val detalle: String = "",
+    val fecha: String,
+    @SerialName("proxima_recarga") val proximaRecarga: String? = null,
+    @SerialName("registrado_por") val registradoPor: String,
+    @SerialName("registrado_por_nombre") val registradoPorNombre: String,
 )
 
 @Serializable

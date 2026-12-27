@@ -2,10 +2,12 @@ package pe.condominio.app.data.local
 
 import pe.condominio.app.data.model.Anuncio
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.ArticuloReglamento
 import pe.condominio.app.data.model.CategoriaInventario
 import pe.condominio.app.data.model.ChecklistItem
 import pe.condominio.app.data.model.ChecklistRegistro
 import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.CondicionPaquete
 import pe.condominio.app.data.model.Departamento
 import pe.condominio.app.data.model.Directorio
 import pe.condominio.app.data.model.EstadoAcceso
@@ -23,11 +25,14 @@ import pe.condominio.app.data.model.Gasto
 import pe.condominio.app.data.model.Incidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.MantenimientoDetalle
 import pe.condominio.app.data.model.Medidor
+import pe.condominio.app.data.model.MonedaLavanderia
 import pe.condominio.app.data.model.Paquete
 import pe.condominio.app.data.model.Reserva
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.SolicitudServicio
+import pe.condominio.app.data.model.TelefonoEmergencia
 import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoCompra
 import pe.condominio.app.data.model.TipoDirectorio
@@ -304,9 +309,12 @@ object SeedData {
                 id = 1,
                 titulo = "Foco quemado pasillo 2° piso",
                 depto = "Común",
-                estado = EstadoIncidencia.ABIERTA,
+                estado = EstadoIncidencia.PENDIENTE,
                 fecha = hoy,
                 horaIncidencia = "09:15",
+                reportadoPorId = "u3",
+                reportadoPorNombre = "María Torres",
+                deptoReportante = "101",
             ),
         )
 
@@ -361,6 +369,9 @@ object SeedData {
                 direccion = "Malecón Punta Hermosa 120",
                 notas = "Delivery hasta las 22:00.",
                 tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "COMIDA_RESTAURANTES",
+                latitud = -12.3342,
+                longitud = -76.8258,
             ),
             Directorio(
                 id = 2,
@@ -371,6 +382,9 @@ object SeedData {
                 direccion = "Av. Del Mar 455",
                 notas = "Abre de 7:00 a 23:00.",
                 tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "ABASTOS_BODEGAS",
+                latitud = -12.3329,
+                longitud = -76.8239,
             ),
             Directorio(
                 id = 3,
@@ -381,6 +395,9 @@ object SeedData {
                 direccion = "Av. Central 210",
                 notas = "Delivery 24 horas.",
                 tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "FARMACIAS",
+                latitud = -12.3350,
+                longitud = -76.8230,
             ),
             Directorio(
                 id = 4,
@@ -391,6 +408,9 @@ object SeedData {
                 direccion = "Zona industrial",
                 notas = "Balón de 10 kg.",
                 tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "GAS_AGUA",
+                latitud = -12.3320,
+                longitud = -76.8260,
             ),
             Directorio(
                 id = 5,
@@ -411,6 +431,58 @@ object SeedData {
                 direccion = "",
                 notas = "Atención de urgencias.",
                 tipo = TipoDirectorio.SERVICIO_HOGAR,
+            ),
+            Directorio(
+                id = 7,
+                nombre = "Cevichería Puerto Azul",
+                categoria = "Restaurante",
+                telefono = "987 700 800",
+                whatsapp = "51987700800",
+                direccion = "Playa Señoritas, Punta Hermosa",
+                notas = "Pescado fresco y platos criollos.",
+                tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "COMIDA_RESTAURANTES",
+                latitud = -12.3338,
+                longitud = -76.8249,
+            ),
+            Directorio(
+                id = 8,
+                nombre = "Minimarket Costa Verde",
+                categoria = "Bodega",
+                telefono = "987 800 900",
+                whatsapp = "51987800900",
+                direccion = "Av. Punta Hermosa 310",
+                notas = "Abarrotes, bebidas y limpieza.",
+                tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "ABASTOS_BODEGAS",
+                latitud = -12.3331,
+                longitud = -76.8253,
+            ),
+            Directorio(
+                id = 9,
+                nombre = "Ferretería Punta Hermosa",
+                categoria = "Ferretería",
+                telefono = "987 900 100",
+                whatsapp = "51987900100",
+                direccion = "Av. Del Mar 610",
+                notas = "Materiales y herramientas.",
+                tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "FERRETERIAS",
+                latitud = -12.3345,
+                longitud = -76.8232,
+            ),
+            Directorio(
+                id = 10,
+                nombre = "Agua y Gas San Bartolo",
+                categoria = "Gas / Agua",
+                telefono = "987 555 100",
+                whatsapp = "51987555100",
+                direccion = "Av. Central 480",
+                notas = "Balones de gas y bidones de agua.",
+                tipo = TipoDirectorio.LOCAL_DELIVERY,
+                rubro = "GAS_AGUA",
+                latitud = -12.3318,
+                longitud = -76.8235,
             ),
         )
 
@@ -502,6 +574,115 @@ object SeedData {
             ),
         )
 
+        val reglamento = listOf(
+            ArticuloReglamento(
+                id = 1,
+                seccion = "Convivencia general",
+                titulo = "Artículo 1 · Horarios de descanso",
+                contenido = "Los residentes mantendrán un volumen moderado entre las 22:00 y las 07:00 horas. Las reuniones en áreas comunes terminan como máximo a las 22:00.",
+                orden = 1,
+                actualizado = "$hoy 08:00",
+            ),
+            ArticuloReglamento(
+                id = 2,
+                seccion = "Convivencia general",
+                titulo = "Artículo 2 · Áreas comunes",
+                contenido = "El uso de la parrilla, azotea y piscina requiere reserva previa en la app. El residente deja el área limpia y ordenada al finalizar.",
+                orden = 2,
+                actualizado = "$hoy 08:00",
+            ),
+            ArticuloReglamento(
+                id = 3,
+                seccion = "Mascotas",
+                titulo = "Artículo 3 · Tenencia responsable",
+                contenido = "Las mascotas circulan con correa por pasillos y ascensor. El residente recoge los desechos y evita ruidos molestos.",
+                orden = 3,
+                actualizado = "$hoy 08:00",
+            ),
+            ArticuloReglamento(
+                id = 4,
+                seccion = "Paquetería",
+                titulo = "Artículo 4 · Recepción de paquetes",
+                contenido = "Conserjería registra los envíos indicando si son perecibles. El propietario autoriza a la persona que recogerá el paquete; los paquetes perecibles se conservan por 24 horas.",
+                orden = 4,
+                actualizado = "$hoy 08:00",
+            ),
+            ArticuloReglamento(
+                id = 5,
+                seccion = "Cuotas y gastos",
+                titulo = "Artículo 5 · Pago de cuotas",
+                contenido = "Las cuotas ordinarias se cancelan hasta el día 10 de cada mes. Los consumos de agua, luz y lavandería se liquidan mensualmente.",
+                orden = 5,
+                actualizado = "$hoy 08:00",
+            ),
+            ArticuloReglamento(
+                id = 6,
+                seccion = "Seguridad",
+                titulo = "Artículo 6 · Ingreso de visitas",
+                contenido = "Toda visita o proveedor se registra en conserjería. Los residentes pueden pre-registrar visitas desde la app para agilizar el acceso.",
+                orden = 6,
+                actualizado = "$hoy 08:00",
+            ),
+        )
+
+        val telefonosEmergencia = listOf(
+            TelefonoEmergencia(1, "Comisaría de Punta Hermosa", "105", "Emergencia", "Central de emergencias del distrito.", 1),
+            TelefonoEmergencia(2, "Serenazgo Punta Hermosa", "987 654 000", "Emergencia", "Patrullaje y apoyo inmediato.", 2),
+            TelefonoEmergencia(3, "Bomberos Voluntarios", "116", "Emergencia", "Emergencias y rescate.", 3),
+            TelefonoEmergencia(4, "Ambulancia / SAMU", "106", "Emergencia", "Atención médica prehospitalaria.", 4),
+            TelefonoEmergencia(5, "Luz del Sur", "517 1717", "Servicios", "Reporte de cortes y urgencias eléctricas.", 5),
+            TelefonoEmergencia(6, "Sedapal", "511 3232", "Servicios", "Reporte de fugas y cortes de agua.", 6),
+            TelefonoEmergencia(7, "Administración La Mar 2020", "999 000 111", "Edificio", "Atención de lunes a viernes de 9:00 a 18:00.", 7),
+            TelefonoEmergencia(8, "Conserjería La Mar 2020", "999 000 222", "Edificio", "Disponible las 24 horas.", 8),
+        )
+
+        val monedasLavanderia = listOf(
+            MonedaLavanderia(
+                id = 1,
+                depto = "101",
+                cantidad = 4,
+                fecha = "$hoy 10:15",
+                notas = "Lavado y secado de dos cargas.",
+                registradoPor = "Juan Conserje",
+            ),
+            MonedaLavanderia(
+                id = 2,
+                depto = "101",
+                cantidad = 2,
+                fecha = "$ayer 18:40",
+                notas = "",
+                registradoPor = "Juan Conserje",
+            ),
+            MonedaLavanderia(
+                id = 3,
+                depto = "102",
+                cantidad = 3,
+                fecha = "$ayer 12:30",
+                notas = "Lavado de edredones.",
+                registradoPor = "Juan Conserje",
+            ),
+        )
+
+        val mantenimientosDetalle = listOf(
+            MantenimientoDetalle(
+                id = 1,
+                categoria = "Piscina",
+                servicio = "PISCINA_LIMPIEZA_BASICA",
+                detalle = "Limpieza semanal con red y cepillado de bordes.",
+                fecha = Fechas.hoyMasDias(-7),
+                registradoPor = "Juan Conserje",
+            ),
+            MantenimientoDetalle(
+                id = 2,
+                categoria = "Extintores",
+                servicio = "EXTINTORES_RECARGA",
+                detalle = "Extintor PQS 6 kg · pasillo 1er piso y cochera",
+                fecha = Fechas.hoyMasDias(-300),
+                proximaRecarga = Fechas.hoyMasDias(60),
+                registradoPor = "Juan Conserje",
+            ),
+        )
+
         return AppData(
             usuarios = usuarios,
             departamentos = departamentos,
@@ -520,6 +701,11 @@ object SeedData {
             checklistPlantilla = checklistPlantilla,
             checklistRegistros = emptyList<ChecklistRegistro>(),
             eventos = eventos,
+            reglamento = reglamento,
+            telefonosEmergencia = telefonosEmergencia,
+            monedasLavanderia = monedasLavanderia,
+            reportesDanos = emptyList(),
+            mantenimientosDetalle = mantenimientosDetalle,
         )
     }
 

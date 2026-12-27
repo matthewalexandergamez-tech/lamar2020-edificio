@@ -16,12 +16,15 @@ import pe.condominio.app.data.backend.CondominioBackend
 import pe.condominio.app.data.backend.LocalCondominioBackend
 import pe.condominio.app.data.backend.SupabaseCondominioBackend
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.ArticuloReglamento
 import pe.condominio.app.data.model.Compra
+import pe.condominio.app.data.model.CondicionPaquete
 import pe.condominio.app.data.model.ConserjePrivadoData
 import pe.condominio.app.data.model.Departamento
 import pe.condominio.app.data.repository.RutinasRepository
 import pe.condominio.app.data.model.Directorio
 import pe.condominio.app.data.model.EstadoEntrega
+import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoReserva
 import pe.condominio.app.data.model.EstadoSolicitud
 import pe.condominio.app.data.model.FotoIncidencia
@@ -29,6 +32,7 @@ import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
 import pe.condominio.app.data.model.Medidor
 import pe.condominio.app.data.model.MantenimientoProgramado
+import pe.condominio.app.data.model.TelefonoEmergencia
 import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoMantenimiento
 import pe.condominio.app.data.model.TipoPaquete
@@ -331,9 +335,10 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         remitente: String,
         descripcion: String,
         foto: FotoIncidencia?,
+        condicion: CondicionPaquete,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("registrarPaquete", onResult) {
-        backend.registrarPaquete(depto, tipo, destinatario, remitente, descripcion, foto)
+        backend.registrarPaquete(depto, tipo, destinatario, remitente, descripcion, foto, condicion)
     }
 
     fun confirmarRecepcionPaquete(id: Long, onResult: (Boolean) -> Unit) =
@@ -343,6 +348,11 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
 
     fun entregarPaquete(id: Long, onResult: (Boolean) -> Unit) =
         ejecutarBooleano("entregarPaquete", onResult) { backend.entregarPaquete(id) }
+
+    fun autorizarRecojoPaquete(id: Long, personaRecoge: String, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("autorizarRecojoPaquete", onResult) {
+            backend.autorizarRecojoPaquete(id, personaRecoge)
+        }
 
     /* ============ ACCESOS ============ */
 
@@ -515,8 +525,74 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         backend.agregarFotoIncidencia(id, foto)
     }
 
-    fun resolverIncidencia(id: Long, onResult: (Boolean) -> Unit) =
-        ejecutarBooleano("resolverIncidencia", onResult) { backend.resolverIncidencia(id) }
+    fun cambiarEstadoIncidencia(id: Long, estado: EstadoIncidencia, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("cambiarEstadoIncidencia", onResult) {
+            backend.cambiarEstadoIncidencia(id, estado)
+        }
+
+    /* ============ REGLAMENTO ============ */
+
+    fun guardarArticuloReglamento(articulo: ArticuloReglamento, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("guardarArticuloReglamento", onResult) {
+            backend.guardarArticuloReglamento(articulo)
+        }
+
+    fun eliminarArticuloReglamento(id: Long, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("eliminarArticuloReglamento", onResult) {
+            backend.eliminarArticuloReglamento(id)
+        }
+
+    /* ============ TELÉFONOS DE EMERGENCIA ============ */
+
+    fun guardarTelefonoEmergencia(telefono: TelefonoEmergencia, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("guardarTelefonoEmergencia", onResult) {
+            backend.guardarTelefonoEmergencia(telefono)
+        }
+
+    fun eliminarTelefonoEmergencia(id: Long, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("eliminarTelefonoEmergencia", onResult) {
+            backend.eliminarTelefonoEmergencia(id)
+        }
+
+    /* ============ MONEDAS DE LAVANDERÍA ============ */
+
+    fun registrarMonedasLavanderia(depto: String, cantidad: Int, notas: String, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("registrarMonedasLavanderia", onResult) {
+            backend.registrarMonedasLavanderia(depto, cantidad, notas)
+        }
+
+    fun liquidarMonedasLavanderia(depto: String, precioPorMoneda: Double, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("liquidarMonedasLavanderia", onResult) {
+            backend.liquidarMonedasLavanderia(depto, precioPorMoneda)
+        }
+
+    /* ============ DAÑOS Y REPARACIONES ============ */
+
+    fun reportarDano(
+        objeto: String,
+        ubicacion: String,
+        descripcion: String,
+        foto: FotoIncidencia,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("reportarDano", onResult) {
+        backend.reportarDano(objeto, ubicacion, descripcion, foto)
+    }
+
+    fun marcarDanoReparado(id: Long, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("marcarDanoReparado", onResult) { backend.marcarDanoReparado(id) }
+
+    /* ============ MANTENIMIENTOS TÉCNICOS ============ */
+
+    fun registrarMantenimientoDetalle(
+        categoria: String,
+        servicio: String,
+        detalle: String,
+        fecha: String,
+        proximaRecarga: String,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("registrarMantenimientoDetalle", onResult) {
+        backend.registrarMantenimientoDetalle(categoria, servicio, detalle, fecha, proximaRecarga)
+    }
 
     fun purgarFotosAhora(onResult: (Int) -> Unit) {
         viewModelScope.launch {

@@ -42,6 +42,16 @@ enum class TipoPaquete(val label: String) {
     CORRESPONDENCIA("Correspondencia"),
 }
 
+/** Condición obligatoria del paquete (los perecibles se destacan con alerta). */
+@Serializable
+enum class CondicionPaquete(val label: String) {
+    @SerialName("PERECIBLE")
+    PERECIBLE("PERECIBLE"),
+
+    @SerialName("NO_PERECIBLE")
+    NO_PERECIBLE("NO_PERECIBLE"),
+}
+
 /** Tipo de acceso: visita de un residente o servicio/técnico (limpieza, proveedor, mudanza). */
 @Serializable
 enum class TipoAcceso(val label: String) {
@@ -101,11 +111,24 @@ enum class EstadoGasto(val label: String) {
 
 @Serializable
 enum class EstadoIncidencia(val label: String) {
-    @SerialName("Abierta")
-    ABIERTA("Abierta"),
+    @SerialName("Pendiente")
+    PENDIENTE("Pendiente"),
 
-    @SerialName("Resuelta")
-    RESUELTA("Resuelta"),
+    @SerialName("En revisión")
+    EN_REVISION("En revisión"),
+
+    @SerialName("Resuelto")
+    RESUELTO("Resuelto"),
+}
+
+/** Estado del reporte de luminarias / objetos averiados del edificio. */
+@Serializable
+enum class EstadoDano(val label: String) {
+    @SerialName("Reportado")
+    REPORTADO("Reportado"),
+
+    @SerialName("Reparado")
+    REPARADO("Reparado"),
 }
 
 @Serializable
@@ -316,6 +339,12 @@ data class Paquete(
     val confirmadoPorNombre: String = "",
     /** Marca de tiempo de la entrega física realizada por conserjería. */
     val entregadoEl: String? = null,
+    /** Condición obligatoria definida por conserjería. */
+    val condicion: CondicionPaquete = CondicionPaquete.NO_PERECIBLE,
+    /** Persona autorizada por el propietario para recoger el paquete. */
+    val personaRecoge: String = "",
+    val autorizadoRecojoPor: String = "",
+    val fechaAutorizacionRecojo: String? = null,
 )
 
 @Serializable
@@ -391,11 +420,16 @@ data class Incidencia(
     val id: Long,
     val titulo: String,
     val depto: String = "Común",
-    val estado: EstadoIncidencia = EstadoIncidencia.ABIERTA,
+    val estado: EstadoIncidencia = EstadoIncidencia.PENDIENTE,
     val fecha: String,
     val fotos: List<FotoIncidencia> = emptyList(),
     /** Hora del evento (obligatoria, autocompletada y editable). */
     val horaIncidencia: String = "",
+    /** Autor del reporte (para privacidad: solo admin y su departamento lo ven). */
+    val reportadoPorId: String = "",
+    val reportadoPorNombre: String = "",
+    /** Departamento real del residente que reportó (distinto de la ubicación libre). */
+    val deptoReportante: String = "",
 )
 
 @Serializable
@@ -464,6 +498,10 @@ data class Directorio(
     val notas: String = "",
     val tipo: TipoDirectorio = TipoDirectorio.LOCAL_DELIVERY,
     val activo: Boolean = true,
+    /** Rubro del local comercial para el plano interactivo de Punta Hermosa. */
+    val rubro: String = "",
+    val latitud: Double? = null,
+    val longitud: Double? = null,
 )
 
 @Serializable
@@ -587,6 +625,77 @@ data class AlarmaRapida(
     val activa: Boolean = true,
 )
 
+/* ============ REGLAMENTO Y POLÍTICAS DE CONVIVENCIA ============ */
+
+@Serializable
+data class ArticuloReglamento(
+    val id: Long,
+    val seccion: String,
+    val titulo: String,
+    val contenido: String,
+    val orden: Int = 0,
+    val actualizado: String = "",
+)
+
+/* ============ TELÉFONOS DE EMERGENCIA ============ */
+
+@Serializable
+data class TelefonoEmergencia(
+    val id: Long,
+    val nombre: String,
+    val telefono: String,
+    val categoria: String = "Emergencia",
+    val notas: String = "",
+    val orden: Int = 0,
+)
+
+/* ============ MONEDAS DE LAVANDERÍA ============ */
+
+@Serializable
+data class MonedaLavanderia(
+    val id: Long,
+    val depto: String,
+    val cantidad: Int,
+    val fecha: String,
+    val notas: String = "",
+    val precioUnitario: Double? = null,
+    val liquidado: Boolean = false,
+    val liquidadoEl: String? = null,
+    val liquidadoPor: String = "",
+    val gastoId: Long? = null,
+    val registradoPor: String = "",
+)
+
+/* ============ LUMINARIAS DAÑADAS / OBJETOS AVERIADOS ============ */
+
+@Serializable
+data class ReporteDano(
+    val id: Long,
+    val objeto: String,
+    val ubicacion: String,
+    val descripcion: String = "",
+    val foto: FotoIncidencia? = null,
+    val estado: EstadoDano = EstadoDano.REPORTADO,
+    val fechaReporte: String = "",
+    val fechaReparacion: String? = null,
+    val reportadoPor: String = "",
+    val reparadoPor: String = "",
+    val creado: String = "",
+)
+
+/* ============ MANTENIMIENTOS TÉCNICOS DETALLADOS ============ */
+
+@Serializable
+data class MantenimientoDetalle(
+    val id: Long,
+    val categoria: String,
+    val servicio: String,
+    val detalle: String = "",
+    val fecha: String = "",
+    val proximaRecarga: String = "",
+    val registradoPor: String = "",
+)
+
 @Serializable
 data class ConserjePrivadoData(
     val tareas: List<RutinaTarea> = emptyList(),
@@ -616,6 +725,11 @@ data class AppData(
     val checklistPlantilla: List<String> = emptyList(),
     val checklistRegistros: List<ChecklistRegistro> = emptyList(),
     val eventos: List<Evento> = emptyList(),
+    val reglamento: List<ArticuloReglamento> = emptyList(),
+    val telefonosEmergencia: List<TelefonoEmergencia> = emptyList(),
+    val monedasLavanderia: List<MonedaLavanderia> = emptyList(),
+    val reportesDanos: List<ReporteDano> = emptyList(),
+    val mantenimientosDetalle: List<MantenimientoDetalle> = emptyList(),
 )
 
 object Catalogos {
@@ -643,7 +757,55 @@ object Catalogos {
         "Extraordinario",
         "Consumo de agua",
         "Consumo de luz",
+        "Lavandería",
     )
+
+    /** Rubros táctiles del plano comercial de Punta Hermosa (TODOS se agrega en UI). */
+    val rubrosComerciales = listOf(
+        "COMIDA_RESTAURANTES" to "Comida / Restaurantes",
+        "ABASTOS_BODEGAS" to "Abastos / Bodegas",
+        "FARMACIAS" to "Farmacias",
+        "FERRETERIAS" to "Ferreterías",
+        "GAS_AGUA" to "Gas / Agua",
+    )
+
+    val categoriasEmergencia = listOf("Emergencia", "Servicios", "Edificio")
+
+    const val EDIFICIO_LAT = -12.3335
+    const val EDIFICIO_LNG = -76.8245
+    const val EDIFICIO_NOMBRE = "Edificio La Mar 2020"
+
+    val camarasVigilancia = (1..10).map { "Cámara $it" } + "DVR"
+
+    data class ServicioTecnico(
+        val categoria: String,
+        val servicio: String,
+        val label: String,
+    )
+
+    /** Catálogo técnico exacto de mantenimientos del edificio. */
+    val mantenimientosTecnicos: List<ServicioTecnico> = listOf(
+        ServicioTecnico("Piscina", "PISCINA_LIMPIEZA_BASICA", "Mantenimiento filtro de piscina · Limpieza básica"),
+        ServicioTecnico("Piscina", "PISCINA_LIMPIEZA_PROFUNDA", "Mantenimiento filtro de piscina · Limpieza profunda"),
+        ServicioTecnico("Piscina", "PISCINA_BOMBA", "Mantenimiento de bomba de piscina"),
+        ServicioTecnico("Piscina", "PISCINA_LUCES", "Mantenimiento luces de piscina"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_LIMPIEZA_CISTERNA", "Limpieza de cisterna"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_ACCESORIOS_CISTERNA", "Cambio de accesorios de cisterna"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_TABLERO_BOMBA_DESAGUE", "Revisión de tablero de bomba de desagüe"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_TABLERO_BOMBA_AGUA", "Revisión de tablero de bomba de agua"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_BOMBA_1_DESAGUE", "Bomba 1 de desagüe"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_BOMBA_2_DESAGUE", "Bomba 2 de desagüe"),
+        ServicioTecnico("Sótano y Sistemas Hidráulicos", "SOTANO_ACCESORIOS_BOMBAS", "Accesorio de bombas"),
+        ServicioTecnico("Cámaras y Seguridad", "CAMARAS_VIGILANCIA", "Mantenimiento de cámaras de videovigilancia (10 cámaras + DVR)"),
+        ServicioTecnico("Equipos y Accesos", "EQUIPOS_ASCENSOR", "Mantenimiento del ascensor"),
+        ServicioTecnico("Equipos y Accesos", "EQUIPOS_LAVADORA", "Mantenimiento de lavadora"),
+        ServicioTecnico("Equipos y Accesos", "EQUIPOS_PUERTA_1", "Aperturas de puerta · Puerta 1 (Izquierda cochera)"),
+        ServicioTecnico("Equipos y Accesos", "EQUIPOS_PUERTA_2", "Aperturas de puerta · Puerta 2 (Derecha cochera)"),
+        ServicioTecnico("Equipos y Accesos", "EQUIPOS_PUERTA_3", "Aperturas de puerta · Puerta 3 (Sótano)"),
+        ServicioTecnico("Extintores", "EXTINTORES_RECARGA", "Recarga de extintores"),
+    )
+
+    val estadosCamara = listOf("OK", "Con observación", "Fallando", "Sin señal", "No aplica")
 
     val categoriasLocal = listOf(
         "Restaurante",

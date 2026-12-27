@@ -82,7 +82,7 @@ fun DashboardScreen(data: AppData, sesion: Usuario) {
             "Paquetes por recoger" to data.paquetes.count { it.estado == EstadoPaquete.RECIBIDO },
             "Cuotas pendientes" to data.gastos.count { it.estado == EstadoGasto.PENDIENTE },
             "Reservas por confirmar" to data.reservas.count { it.estado == EstadoReserva.PENDIENTE },
-            "Incidencias abiertas" to data.incidencias.count { it.estado == EstadoIncidencia.ABIERTA },
+            "Incidencias pendientes" to data.incidencias.count { it.estado == EstadoIncidencia.PENDIENTE },
             "Solicitudes de servicio" to data.solicitudesServicio.count {
                 it.estado != EstadoSolicitud.FINALIZADO
             },

@@ -1,6 +1,7 @@
 package pe.condominio.app.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
@@ -35,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.CondicionPaquete
 import pe.condominio.app.data.model.EstadoPaquete
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Paquete
@@ -43,8 +46,10 @@ import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.domain.destinatariosDe
 import pe.condominio.app.domain.paquetesVisibles
+import pe.condominio.app.domain.puedeAutorizarRecojoPaquete
 import pe.condominio.app.domain.puedeConfirmarRecepcionPaquete
 import pe.condominio.app.domain.puedeGestionarPaquetes
+import pe.condominio.app.domain.ultimas20
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AdminFab
 import pe.condominio.app.ui.components.AdminFormSheet
@@ -63,16 +68,26 @@ import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
+import pe.condominio.app.ui.components.SmallPrimaryButton
+import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.rememberFotoPicker
 import pe.condominio.app.ui.theme.TextoSecundario
+import pe.condominio.app.util.Fechas
 
 @Composable
 fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
     val context = LocalContext.current
     val puedeGestionar = sesion.rol.puedeGestionarPaquetes()
     val puedeConfirmar = sesion.rol.puedeConfirmarRecepcionPaquete()
-    val paquetes = data.paquetesVisibles(sesion).sortedByDescending { it.id }
+    val paquetes = remember(data.paquetes, sesion) {
+        val visibles = data.paquetesVisibles(sesion)
+        if (sesion.rol == Rol.PROPIETARIO || sesion.rol == Rol.INQUILINO) {
+            visibles.ultimas20()
+        } else {
+            visibles.sortedByDescending { it.id }
+        }
+    }
     val departamentos = remember(data.departamentos) { data.departamentos.map { it.numero } }
 
     var mostrarFormulario by rememberSaveable { mutableStateOf(false) }
@@ -82,6 +97,7 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
     // Formulario de registro (solo admin / conserje)
     var depto by rememberSaveable { mutableStateOf(departamentos.firstOrNull() ?: "101") }
     var tipoLabel by rememberSaveable { mutableStateOf("") }
+    var condicionLabel by rememberSaveable { mutableStateOf("") }
     var destinatario by rememberSaveable { mutableStateOf("") }
     var remitente by rememberSaveable { mutableStateOf("") }
     var descripcion by rememberSaveable { mutableStateOf("") }
@@ -89,9 +105,11 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
 
     val picker = rememberFotoPicker(viewModel) { nueva -> foto = nueva }
     val tipoElegido = TipoPaquete.entries.firstOrNull { it.label == tipoLabel }
+    val condicionElegida = CondicionPaquete.entries.firstOrNull { it.label == condicionLabel }
 
     fun limpiarFormulario() {
         tipoLabel = ""
+        condicionLabel = ""
         destinatario = ""
         remitente = ""
         descripcion = ""
@@ -111,9 +129,11 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                     titulo = "Paquetes y correspondencia",
                     subtitulo = when (sesion.rol) {
                         Rol.PROPIETARIO, Rol.INQUILINO ->
-                            "Toca una tarjeta para ver el detalle y confirmar la recepción de tus envíos."
+                            "Últimos 20 envíos de tu departamento. Toca una tarjeta para ver el detalle, confirmar la recepción e indicar quién recogerá tu paquete."
+                        Rol.ADMIN ->
+                            "Solo lectura. Conserjería registra los envíos indicando si son perecibles y autoriza las entregas."
                         else ->
-                            "Registra cada envío con su tipo y destinatario. El residente confirma recepción y conserjería registra la entrega."
+                            "Registra cada envío con su tipo, destinatario y condición (perecible o no perecible). Verifica quién recoge antes de entregar."
                     },
                 )
             }
@@ -130,15 +150,21 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                     paquete.confirmadoPorResidente -> "Recibido · Confirmado" to EstadoPill.OK
                     else -> "Recibido" to EstadoPill.PENDIENTE
                 }
+                val perecible = paquete.condicion == CondicionPaquete.PERECIBLE
+                val alertaPerecible = perecible && paquete.estado != EstadoPaquete.ENTREGADO
                 AdminGridCard(
-                    titulo = "Depto. ${paquete.depto}",
+                    titulo = "Depto. ${paquete.depto}" + if (perecible) " · PERECIBLE" else "",
                     subtitulo = "${paquete.tipo.label} · ${paquete.destinatario.ifBlank { "Sin destinatario" }}",
-                    detalle = paquete.remitente,
+                    detalle = buildString {
+                        if (paquete.personaRecoge.isNotBlank()) append("Recoge: ${paquete.personaRecoge} · ")
+                        append(paquete.remitente)
+                    },
                     fecha = paquete.fecha,
-                    estado = estadoTexto,
-                    estadoTipo = estadoTipo,
+                    estado = if (alertaPerecible) "PERECIBLE" else estadoTexto,
+                    estadoTipo = if (alertaPerecible) EstadoPill.CANCELADO else estadoTipo,
                     fotoArchivo = paquete.foto?.archivo,
                     icono = Icons.Filled.Email,
+                    resaltado = alertaPerecible,
                     onClick = { detalleId = paquete.id },
                 )
             }
@@ -173,6 +199,21 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                 options = TipoPaquete.entries.map { it.label },
                 onSelect = { tipoLabel = it },
             )
+            Spacer(Modifier.height(12.dp))
+            SelectorField(
+                label = "Condición del envío *",
+                selected = condicionLabel.ifBlank { "Selecciona la condición" },
+                options = CondicionPaquete.entries.map { it.label },
+                onSelect = { condicionLabel = it },
+            )
+            if (condicionElegida == CondicionPaquete.PERECIBLE) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Se mostrará una alerta de PERECIBLE en la tarjeta hasta su entrega.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = pe.condominio.app.ui.theme.Error,
+                )
+            }
             Spacer(Modifier.height(12.dp))
             SelectorField(
                 label = "Departamento",
@@ -242,7 +283,8 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                 texto = "Registrar envío",
                 onClick = {
                     val tipo = tipoElegido ?: return@PrimaryButton
-                    viewModel.registrarPaquete(depto, tipo, destinatario, remitente, descripcion, foto) { ok ->
+                    val condicion = condicionElegida ?: return@PrimaryButton
+                    viewModel.registrarPaquete(depto, tipo, destinatario, remitente, descripcion, foto, condicion) { ok ->
                         if (ok) {
                             limpiarFormulario()
                             mostrarFormulario = false
@@ -250,14 +292,14 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                         } else {
                             Toast.makeText(
                                 context,
-                                "No se pudo registrar. Revisa tipo, destinatario y remitente.",
+                                "No se pudo registrar. Revisa tipo, condición, destinatario y remitente.",
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = tipoElegido != null && destinatario.isNotBlank() &&
+                enabled = tipoElegido != null && condicionElegida != null && destinatario.isNotBlank() &&
                     remitente.isNotBlank() && !picker.procesando,
             )
             Spacer(Modifier.height(8.dp))
@@ -273,11 +315,28 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
             onDismiss = { detalleId = null },
         ) { indice ->
             val paquete = paquetes.getOrNull(indice) ?: return@DetailPagerSheet
+            val candidatosRecojo = remember(paquete.depto, data.departamentos, data.inquilinos) {
+                val integrantes = data.departamentos.firstOrNull { it.numero == paquete.depto }
+                    ?.integrantes.orEmpty()
+                    .filter { it.activo && it.nombre.isNotBlank() }
+                    .map { "${it.nombre} (${it.rolParentesco})" }
+                val inquilinos = data.inquilinos
+                    .filter {
+                        it.depto == paquete.depto && it.activo &&
+                            it.fechaInicio <= Fechas.hoy() && it.fechaFin >= Fechas.hoy()
+                    }
+                    .map { "${it.nombre} (Inquilino vigente)" }
+                integrantes + inquilinos
+            }
             DetallePaquete(
                 paquete = paquete,
                 sesion = sesion,
                 puedeGestionar = puedeGestionar,
                 puedeConfirmar = puedeConfirmar && paquete.depto == sesion.depto,
+                puedeAutorizar = sesion.rol.puedeAutorizarRecojoPaquete() &&
+                    paquete.depto == sesion.depto &&
+                    paquete.estado != EstadoPaquete.ENTREGADO,
+                candidatosRecojo = candidatosRecojo,
                 onLightbox = { lightbox = it },
                 onEntregar = {
                     viewModel.entregarPaquete(paquete.id) { ok ->
@@ -297,6 +356,15 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                         ).show()
                     }
                 },
+                onAutorizarRecojo = { persona ->
+                    viewModel.autorizarRecojoPaquete(paquete.id, persona) { ok ->
+                        Toast.makeText(
+                            context,
+                            if (ok) "Autorización guardada: $persona" else "No se pudo guardar la autorización",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
             )
         }
     }
@@ -312,9 +380,12 @@ private fun DetallePaquete(
     sesion: Usuario,
     puedeGestionar: Boolean,
     puedeConfirmar: Boolean,
+    puedeAutorizar: Boolean,
+    candidatosRecojo: List<String>,
     onLightbox: (String) -> Unit,
     onEntregar: () -> Unit,
     onConfirmar: () -> Unit,
+    onAutorizarRecojo: (String) -> Unit,
 ) {
     val estadoTexto = when {
         paquete.estado == EstadoPaquete.ENTREGADO -> "Entregado"
@@ -343,11 +414,44 @@ private fun DetallePaquete(
         Spacer(Modifier.height(10.dp))
     }
     DetailRow("Tipo", paquete.tipo.label)
+    DetailRow(
+        "Condición",
+        if (paquete.condicion == CondicionPaquete.PERECIBLE) "⚠ PERECIBLE (conservar en frío)" else "No perecible",
+    )
     DetailRow("Destinatario", paquete.destinatario.ifBlank { "—" })
     DetailRow("Remitente", paquete.remitente)
     if (paquete.descripcion.isNotBlank()) DetailRow("Descripción", paquete.descripcion)
     DetailRow("Recibido", paquete.fecha)
     DetailRow("Registrado por", paquete.registradoPor.ifBlank { "—" })
+
+    DetailSeccion("Quién recoge el paquete")
+    DetailRow(
+        "Persona autorizada",
+        paquete.personaRecoge.ifBlank { "Sin indicar · el propietario aún no autoriza a nadie" },
+    )
+    if (paquete.personaRecoge.isNotBlank()) {
+        DetailRow(
+            "Autorizó",
+            paquete.autorizadoRecojoPor.ifBlank { "Propietario" } +
+                (paquete.fechaAutorizacionRecojo?.let { " · $it" } ?: ""),
+        )
+    }
+    if (puedeGestionar && paquete.personaRecoge.isNotBlank()) {
+        Text(
+            text = "Conserjería debe entregar únicamente a: ${paquete.personaRecoge}. Verifica su documento antes de entregar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = pe.condominio.app.ui.theme.Pendiente,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+    if (puedeAutorizar) {
+        Spacer(Modifier.height(8.dp))
+        AutorizarRecojoForm(
+            actual = paquete.personaRecoge,
+            candidatos = candidatosRecojo,
+            onGuardar = onAutorizarRecojo,
+        )
+    }
 
     DetailSeccion("Doble confirmación")
     Row(
@@ -431,6 +535,53 @@ private fun DetallePaquete(
             text = "Registra la entrega física con fecha y hora. ${sesion.rol.label.replaceFirstChar { it.uppercase() }} la conserva en el historial.",
             style = MaterialTheme.typography.bodySmall,
             color = TextoSecundario,
+        )
+    }
+}
+
+@Composable
+private fun AutorizarRecojoForm(
+    actual: String,
+    candidatos: List<String>,
+    onGuardar: (String) -> Unit,
+) {
+    var persona by rememberSaveable(actual) { mutableStateOf(actual) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (candidatos.isNotEmpty()) {
+            Text(
+                text = "Elige entre los residentes del departamento:",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                candidatos.forEach { candidato ->
+                    val nombre = candidato.substringBeforeLast(" (")
+                    SmallSecondaryButton(
+                        texto = candidato,
+                        onClick = { persona = nombre },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        AppTextField(
+            value = persona,
+            onValueChange = { persona = it },
+            label = "Nombre de quien recogerá el paquete *",
+            placeholder = "Integrante, inquilino o tercero autorizado",
+        )
+        Spacer(Modifier.height(8.dp))
+        SmallPrimaryButton(
+            texto = "Guardar autorización de recojo",
+            onClick = { onGuardar(persona.trim()) },
+            enabled = persona.isNotBlank() && persona.trim() != actual,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
