@@ -101,6 +101,9 @@ dependencies {
     implementation(libs.supabase.storage.kt)
     implementation(libs.ktor.client.okhttp)
 
+    // Mapa comercial (OpenStreetMap nativo)
+    implementation(libs.osmdroid.android)
+
     // Pruebas unitarias
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -57,7 +57,9 @@ En la pantalla de login se puede tocar una cuenta demo para autocompletar las cr
 
 - **Login** con sesión persistente: Supabase Auth en modo remoto o `SharedPreferences` en modo local; cierre de sesión desde el menú lateral.
 - **Drawer lateral azul noche** con ítems filtrados según el rol.
-- **Panel de control** con KPIs por rol (admin/conserje vs. propietario) y últimos anuncios.
+- **Navegación compacta:** barra inferior con 4 accesos (Inicio, Operación, Comunidad, Más) y drawer lateral con logo real y 4 categorías desplegables (Recepción y control, Edificio y comunidad, Mantenimiento y stock, Mi espacio privado).
+- **Panel de control** con KPIs visuales por rol, accesos rápidos de un toque, últimos anuncios y, para el propietario, la tarjeta **Mi Inquilino** (alta y baja del inquilino temporal).
+- **Plano comercial nativo (osmdroid):** mapa OpenStreetMap centrado en el edificio, marcador «La Mar 2020 — Aquí estás», pines por rubro, distancia Haversine en cada tarjeta y botón «Cómo llegar (GPS)».
 - **Paquetes y correspondencia:** conserje/admin registran y marcan entregas; el propietario solo ve su departamento.
 - **Visitas:** conserje/admin registran; el propietario solo ve las de su departamento.
 - **Reservas de áreas comunes:** todos solicitan (el propietario queda fijado a su depto.); admin/conserje confirman o cancelan.
@@ -66,11 +68,10 @@ En la pantalla de login se puede tocar una cuenta demo para autocompletar las cr
 - **Checklist diario (admin/conserje):** turnos Mañana/Tarde/Noche, fecha, tareas con hora exacta al marcarse, barra de progreso, nota, finalización que bloquea la edición, historial y plantilla editable solo por admin.
 - **Incidencias con fotos:** cámara del sistema (vía `FileProvider`) o galería (`PickVisualMedia`), compresión a máx. 1000 px y JPEG ~70 %, miniaturas, visor ampliado (lightbox), agregar fotos a incidencias existentes y resolver (solo admin).
   - En modo Supabase las fotos se suben al bucket privado `incidencias` y se descargan a `filesDir/photos` como caché local.
-  - La purga elimina fotos con más de 15 días y registra un evento `Mantenimiento` del `Sistema`.
-  - En modo Supabase la purga automática y el botón manual se ejecutan al iniciar sesión como **admin** (las políticas RLS solo permiten borrar al admin). En modo local la purga automática se ejecuta al abrir la app y el botón está disponible para el admin.
+  - **Historial permanente:** se eliminó por completo la purga automática y manual a 15 días; las fotos de incidencias y de daños/luminarias quedan como historial permanente para administración (RLS sin borrado de filas ni de objetos en Storage).
 - **Bitácora de auditoría (solo admin):** registro automático de cada acción (RPC `condominio.registrar_evento` en Supabase), filtros por tipo y fecha, insignias de rol y **exportación CSV** (UTF-8 con BOM) mediante el diálogo de compartir.
 - **Usuarios y departamentos (solo admin):** vista de solo lectura.
-- **Seguridad remota:** RLS en todas las tablas del esquema `condominio`; el propietario solo lee paquetes, visitas, reservas y gastos de su departamento; la bitácora y la gestión de gastos/anuncios/plantilla/purga quedan restringidas al admin; la matriz de permisos también se valida en la app antes de guardar.
+- **Seguridad remota:** RLS en todas las tablas del esquema `condominio`; medidores (registro de lecturas) y directorio (locales/delivery/servicios) son exclusivos del conserje (admin solo lectura en directorio y publicación de costos en medidores); padrón y residentes quedan ocultos y bloqueados para propietarios e inquilinos; la bitácora y la gestión de gastos/anuncios/plantilla quedan restringidas al admin; la matriz de permisos también se valida en la app antes de guardar.
 
 ---
 
@@ -86,12 +87,12 @@ app/src/main/java/pe/condominio/app/
 │   ├── backend/
 │   │   ├── CondominioBackend.kt         # fachada común (suspend)
 │   │   ├── LocalCondominioBackend.kt    # adaptador del repositorio local
-│   │   └── SupabaseCondominioBackend.kt # Auth + PostgREST + Storage + purga
+│   │   └── SupabaseCondominioBackend.kt # Auth + PostgREST + Storage
 │   └── remote/
 │       ├── SupabaseConfig.kt            # lectura de BuildConfig
 │       ├── SupabaseClientProvider.kt    # cliente único (esquema condominio)
 │       └── SupabaseDtos.kt              # DTOs de lectura e inserción
-├── domain/Reglas.kt                     # permisos, visibilidad por rol, fotoVencida, formato
+├── domain/Reglas.kt                     # permisos, visibilidad por rol, distancia Haversine, formato
 ├── util/
 │   ├── Fechas.kt                        # formato/parseo local e ISO de Supabase
 │   ├── PhotoManager.kt                  # compresión/guardado/descarga de fotos
@@ -101,7 +102,7 @@ app/src/main/java/pe/condominio/app/
     ├── CondominioApp.kt                 # carga inicial / login / app
     ├── theme/                           # colores, tipografía y tema Material 3
     ├── components/                      # tarjetas, KPIs, pills, campos, selector, fotos
-    ├── navigation/                      # AppDestination + MainScaffold (Drawer + NavHost)
+    ├── navigation/                      # AppDestination + MainScaffold (barra inferior + drawer acordeón + NavHost)
     └── screens/                         # Login, Panel, Paquetes, Visitas, Reservas,
                                          # Gastos, Anuncios, Checklist, Incidencias,
                                          # Bitácora, Usuarios
@@ -112,7 +113,7 @@ supabase/
 ```
 
 Pruebas unitarias:
-- `app/src/test/java/pe/condominio/app/domain/ReglasTest.kt` (permisos, visibilidad por rol, vencimiento de fotos y datos demo).
+- `app/src/test/java/pe/condominio/app/domain/ReglasTest.kt` (permisos, visibilidad por rol, distancia Haversine y datos demo).
 - `app/src/test/java/pe/condominio/app/util/FechasTest.kt` (parseo ISO de Supabase, horas y fechas).
 
 ---
@@ -149,7 +150,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - **Integración Supabase preparada pero pendiente de prueba remota:** el código compila y usa Supabase cuando hay credenciales, pero aún no se ha validado contra un proyecto real porque falta crear el proyecto y ejecutar el SQL. Hasta entonces, la app usa el modo local.
 - **Sin migración automática del modo local a Supabase:** los datos creados en `condominio_db.json` no se suben al proyecto; el seed de Supabase es independiente.
 - **Escrituras remotas requieren conexión:** Supabase no tiene cola offline; las fotos descargadas quedan en caché local, pero las operaciones de escritura necesitan red.
-- **Purga remota solo admin:** por RLS, el borrado de objetos en Storage y filas de fotos solo lo puede hacer el admin. Una purga programada para todo el edificio requeriría una función/Edge Function con credenciales de servidor.
+- **Fotos permanentes:** las fotos de incidencias y de daños/luminarias no se borran ni automática ni manualmente; por RLS tampoco pueden eliminarse sus filas ni sus objetos en Storage. El admin conserva la lectura completa como historial.
 - **Contraseñas demo en texto plano** en el modo local para las cuentas de prueba. En modo Supabase las contraseñas las gestiona Auth; cámbialas antes de usar datos reales.
 - **No hay notificaciones push** ni recuperación de contraseña desde la app.
 - **Usuarios y departamentos** son de solo lectura en este prototipo, igual que en el prototipo web.
@@ -162,7 +163,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 ## Próximos pasos sugeridos
 
 1. Crear el proyecto Supabase nuevo, ejecutar la migración/seed y colocar las credenciales en `local.properties`.
-2. Probar en un dispositivo real: login de los 4 roles, filtrado por depto, creación de datos, bitácora, fotos y purga.
+2. Probar en un dispositivo real: login de los 4 roles, filtrado por depto, creación de datos, bitácora, fotos, mapa osmdroid y navegación inferior/drawer.
 3. Añadir notificaciones (nuevo paquete, anuncio, reserva pendiente, incidencia resuelta).
 4. Gestión completa de usuarios/departamentos desde admin y recuperación de contraseña.
 5. Firma release (keystore), pruebas instrumentadas/UI y publicación.

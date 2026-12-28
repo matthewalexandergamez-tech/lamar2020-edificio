@@ -50,7 +50,6 @@ import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
-import pe.condominio.app.domain.fotoVencida
 import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.puedeAutorizarRecojoPaquete
 import pe.condominio.app.domain.puedeConfirmarReservas
@@ -84,9 +83,7 @@ import pe.condominio.app.domain.puedeVerChecklist
 import pe.condominio.app.domain.vigente
 import pe.condominio.app.domain.veTodoElEdificio
 import pe.condominio.app.util.Fechas
-import pe.condominio.app.util.PhotoManager
 import java.io.File
-import java.time.Instant
 
 /**
  * Repositorio único del prototipo.
@@ -116,12 +113,6 @@ class CondominioRepository(context: Context) {
 
     private var ultimoId: Long = maxOf(System.currentTimeMillis(), maxId(_data.value))
 
-    init {
-        // Purga automática al abrir la app, aunque la sesión se haya restaurado.
-        val quitadas = purgarFotosInterno()
-        if (quitadas > 0) persistir()
-    }
-
     /* ============ SESIÓN ============ */
 
     fun login(email: String, password: String): String? {
@@ -141,7 +132,6 @@ class CondominioRepository(context: Context) {
         _sesion.value = usuario
         prefs.edit().putString("usuario_id", usuario.id).apply()
         registrarEvento("Acceso", "${usuario.nombre} (${usuario.rol.label}) inició sesión")
-        purgarFotosInterno()
         persistir()
         return null
     }
@@ -1299,43 +1289,6 @@ class CondominioRepository(context: Context) {
         )
         persistir()
         return true
-    }
-
-    /** Purga manual desde el botón del admin. Devuelve cuántas fotos se eliminaron. */
-    fun purgarFotosAhora(): Int {
-        val usuario = _sesion.value ?: return 0
-        if (usuario.rol != Rol.ADMIN) return 0
-        val quitadas = purgarFotosInterno()
-        persistir()
-        return quitadas
-    }
-
-    /** Elimina fotos con más de 15 días; la incidencia y su texto permanecen. */
-    private fun purgarFotosInterno(): Int {
-        val ahora = Instant.now()
-        var quitadas = 0
-
-        val incidenciasActualizadas = _data.value.incidencias.map { incidencia ->
-            val vencidas = incidencia.fotos.filter { fotoVencida(it, incidencia.fecha, ahora) }
-            if (vencidas.isEmpty()) {
-                incidencia
-            } else {
-                vencidas.forEach { PhotoManager.eliminarFoto(appContext, it.archivo) }
-                quitadas += vencidas.size
-                incidencia.copy(fotos = incidencia.fotos.filterNot { it in vencidas })
-            }
-        }
-
-        if (quitadas > 0) {
-            _data.value = _data.value.copy(incidencias = incidenciasActualizadas)
-            registrarEvento(
-                "Mantenimiento",
-                "Se eliminaron $quitadas foto(s) antigua(s) (> ${Catalogos.DIAS_FOTO} días)",
-                actor = "Sistema",
-                rol = "sistema",
-            )
-        }
-        return quitadas
     }
 
     /* ============ CHECKLIST DIARIO ============ */

@@ -94,6 +94,22 @@ import pe.condominio.app.util.Fechas
 fun PadronScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
     val context = LocalContext.current
     val esStaff = sesion.rol.puedeGestionarPadron()
+    if (!esStaff) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppCard {
+                EmptyState(
+                    "El padrón y residentes es exclusivo de administración y conserjería. " +
+                        "Los propietarios gestionan a su inquilino temporal desde su panel de control.",
+                )
+            }
+        }
+        return
+    }
     val veTodo = sesion.rol.veTodoElEdificio()
     val puedeCrearUsuarios = sesion.rol.puedeCrearUsuarios()
     val departamentos = remember(data.departamentos) { data.departamentos.map { it.numero } }
@@ -631,7 +647,7 @@ fun PadronScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
             onDismiss = { mostrarFormInquilino = false },
         ) {
             Text(
-                text = "El propietario o administración crea el acceso con vigencia. Al vencer la fecha fin o desactivarlo, el inquilino pierde el acceso.",
+                text = "Administración y conserjería crean el acceso con vigencia. Al vencer la fecha fin o desactivarlo, el inquilino pierde el acceso.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextoSecundario,
             )
@@ -1057,8 +1073,6 @@ private fun DetalleDepartamento(
         }
     }
 
-    val puedeCrearInquilino = esStaff ||
-        (sesion.rol == Rol.PROPIETARIO && depto.numero == sesion.depto)
     Spacer(Modifier.height(16.dp))
     if (esStaff) {
         PrimaryButton(
@@ -1066,9 +1080,7 @@ private fun DetalleDepartamento(
             onClick = onEditar,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-    if (puedeCrearInquilino) {
-        if (esStaff) Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
         SecondaryButton(
             texto = "＋ Inquilino temporal",
             onClick = onCrearInquilino,

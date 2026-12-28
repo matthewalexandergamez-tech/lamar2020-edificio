@@ -16,11 +16,27 @@ val AzulSuave = Color(0xFFE8EFFC)
 val AzulDemoFondo = Color(0xFFF0F4FF)
 val AzulDemoBorde = Color(0xFFB9CCFF)
 
-// Menú lateral
-val AzulNoche = Color(0xFF0B1E44)
-val AzulNocheClaro = Color(0xFF122A5E)
+// Menú lateral y cabeceras con degradado
+val AzulNoche = Color(0xFF0F172A)
+val AzulNocheClaro = Color(0xFF172554)
+val DegradadoInicio = Color(0xFF0F172A)
+val DegradadoFin = Color(0xFF1E3A8A)
 val TextoMenu = Color(0xFFDBE6FF)
 val TextoMenuSuave = Color(0xFF8FA8D8)
+
+// Acentos pastel para íconos de tarjetas y accesos rápidos
+val AcentoAzulFondo = Color(0xFFDBEAFE)
+val AcentoAzul = Color(0xFF1D4ED8)
+val AcentoVerdeFondo = Color(0xFFDCFCE7)
+val AcentoVerde = Color(0xFF15803D)
+val AcentoAmbarFondo = Color(0xFFFEF3C7)
+val AcentoAmbar = Color(0xFFB45309)
+val AcentoRosaFondo = Color(0xFFFCE7F3)
+val AcentoRosa = Color(0xFFBE185D)
+val AcentoVioletaFondo = Color(0xFFEDE9FE)
+val AcentoVioleta = Color(0xFF6D28D9)
+val AcentoCelesteFondo = Color(0xFFE0F2FE)
+val AcentoCeleste = Color(0xFF0369A1)
 
 // Estados
 val Exito = Color(0xFF0E8A5F)

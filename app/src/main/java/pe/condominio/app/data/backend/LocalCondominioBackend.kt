@@ -139,8 +139,6 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
     override suspend fun cambiarEstadoIncidencia(id: Long, estado: EstadoIncidencia): Boolean =
         repo.cambiarEstadoIncidencia(id, estado)
 
-    override suspend fun purgarFotosAhora(): Int = repo.purgarFotosAhora()
-
     override suspend fun guardarArticuloReglamento(articulo: ArticuloReglamento): Boolean =
         repo.guardarArticuloReglamento(articulo)
 

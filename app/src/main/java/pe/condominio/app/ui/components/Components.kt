@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,12 +40,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.ui.theme.AdminFondo
+import pe.condominio.app.ui.theme.AzulSuave
+import pe.condominio.app.ui.theme.DegradadoFin
+import pe.condominio.app.ui.theme.DegradadoInicio
 import pe.condominio.app.ui.theme.AdminTexto
 import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.ConserjeFondo
@@ -70,10 +78,10 @@ fun AppCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Borde),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, Borde.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp, pressedElevation = 4.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
     }
@@ -81,23 +89,28 @@ fun AppCard(
 
 @Composable
 fun ScreenHeader(titulo: String, subtitulo: String? = null) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 2.dp),
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.horizontalGradient(listOf(DegradadoInicio, DegradadoFin)))
+            .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
-        Text(
-            text = titulo,
-            style = MaterialTheme.typography.headlineMedium,
-            color = TextoPrincipal,
-        )
-        if (!subtitulo.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = subtitulo,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextoSecundario,
+                text = titulo,
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
             )
+            if (!subtitulo.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = subtitulo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.84f),
+                )
+            }
         }
     }
 }
@@ -117,19 +130,50 @@ fun FormCard(titulo: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun KpiCard(titulo: String, valor: Int, modifier: Modifier = Modifier) {
+fun KpiCard(
+    titulo: String,
+    valor: Int,
+    modifier: Modifier = Modifier,
+    icono: ImageVector = Icons.Filled.Info,
+    acento: Color = Primario,
+) {
     AppCard(modifier = modifier) {
-        Text(
-            text = titulo,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextoSecundario,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = valor.toString(),
-            style = MaterialTheme.typography.headlineLarge,
-            color = TextoPrincipal,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(acento.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icono,
+                    contentDescription = null,
+                    tint = acento,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = titulo,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = valor.toString(),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
     }
 }
 
@@ -426,13 +470,38 @@ fun SelectorField(
 }
 
 @Composable
-fun EmptyState(texto: String) {
-    Text(
-        text = texto,
-        style = MaterialTheme.typography.bodyMedium,
-        color = TextoSecundario,
-        modifier = Modifier.padding(vertical = 8.dp),
-    )
+fun EmptyState(
+    texto: String,
+    icono: ImageVector = Icons.Filled.Info,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AzulSuave),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icono,
+                contentDescription = null,
+                tint = Primario,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextoSecundario,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /** Fila simple etiqueta/valor para tarjetas de detalle. */

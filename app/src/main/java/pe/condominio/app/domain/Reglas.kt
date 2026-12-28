@@ -13,7 +13,6 @@ import pe.condominio.app.data.model.ChecklistRegistro
 import pe.condominio.app.data.model.Compra
 import pe.condominio.app.data.model.Departamento
 import pe.condominio.app.data.model.Evento
-import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Gasto
 import pe.condominio.app.data.model.Incidencia
 import pe.condominio.app.data.model.Integrante
@@ -26,10 +25,7 @@ import pe.condominio.app.data.model.SolicitudServicio
 import pe.condominio.app.data.model.TipoMedidor
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
-import pe.condominio.app.util.Fechas
-import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /* ============ MATRIZ DE PERMISOS ============ */
@@ -98,18 +94,22 @@ fun Rol.puedeResolverDanos(): Boolean = this == Rol.ADMIN
 /** Mantenimientos técnicos detallados: conserje registra, admin revisa reporte. */
 fun Rol.puedeRegistrarMantenimientoDetalle(): Boolean = this == Rol.CONSERJE
 
-/** Admin y conserje mantienen el padrón de residentes. */
+/** Admin y conserje mantienen el padrón de residentes; propietarios e inquilinos no lo ven. */
 fun Rol.puedeGestionarPadron(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
 
 /** Plano comercial: el conserje lo administra; todos lo consultan con ruta GPS. */
 fun Rol.puedeGestionarLocalesComerciales(): Boolean = this == Rol.CONSERJE
 
-/** Admin y conserje registran lecturas; solo el admin publica costos. */
-fun Rol.puedeRegistrarMedidores(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+/**
+ * Las lecturas de medidores son responsabilidad exclusiva del conserje.
+ * El admin solo visualiza lecturas/fotos, publica costos y liquida montos.
+ */
+fun Rol.puedeRegistrarMedidores(): Boolean = this == Rol.CONSERJE
 
 fun Rol.puedePublicarMedidores(): Boolean = this == Rol.ADMIN
 
-fun Rol.puedeGestionarDirectorio(): Boolean = this == Rol.ADMIN || this == Rol.CONSERJE
+/** El directorio (locales, delivery y servicios) es exclusivo del conserje; el admin solo lee. */
+fun Rol.puedeGestionarDirectorio(): Boolean = this == Rol.CONSERJE
 
 fun Rol.puedeSolicitarServicios(): Boolean = this != Rol.CONSERJE
 
@@ -306,22 +306,36 @@ fun AppData.inquilinosVisibles(usuario: Usuario): List<Inquilino> = when {
     else -> inquilinos.filter { it.depto == usuario.depto }
 }
 
-/* ============ FOTOS: PURGA A LOS 15 DÍAS ============ */
+/* ============ GEOLOCALIZACIÓN ============ */
 
-/**
- * Una foto vence si su marca de tiempo (o, en su defecto, la fecha de la incidencia)
- * es anterior a [ahora] menos [dias] días.
- */
-fun fotoVencida(
-    foto: FotoIncidencia,
-    fechaIncidencia: String,
-    ahora: Instant = Instant.now(),
-    dias: Long = Catalogos.DIAS_FOTO,
-): Boolean {
-    val ts = Fechas.parseIso(foto.ts)
-        ?: Fechas.parseFecha(fechaIncidencia)
-        ?: return false
-    return ts.isBefore(ahora.minus(dias, ChronoUnit.DAYS))
+private const val RADIO_TIERRA_METROS = 6371000.0
+
+/** Distancia en metros entre dos coordenadas usando la fórmula Haversine. */
+fun distanciaMetros(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLng = Math.toRadians(lng2 - lng1)
+    val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+        Math.sin(dLng / 2) * Math.sin(dLng / 2)
+    val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    return RADIO_TIERRA_METROS * c
+}
+
+/** Distancia en metros desde el Edificio La Mar 2020 hasta un local comercial. */
+fun AppData.distanciaAlEdificio(local: Directorio): Double? {
+    val lat = local.latitud ?: return null
+    val lng = local.longitud ?: return null
+    return distanciaMetros(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG, lat, lng)
+}
+
+/** Formatea una distancia en metros como "850 m" o "1.25 km". */
+fun formatearDistancia(metros: Double): String {
+    if (metros.isNaN() || metros < 0) return "—"
+    return if (metros < 1000.0) {
+        "${Math.round(metros)} m"
+    } else {
+        String.format(Locale.US, "%.2f km", metros / 1000.0)
+    }
 }
 
 /* ============ FORMATO ============ */

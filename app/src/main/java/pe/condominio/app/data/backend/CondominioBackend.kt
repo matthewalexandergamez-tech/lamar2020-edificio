@@ -106,7 +106,6 @@ interface CondominioBackend {
     ): Boolean
     suspend fun agregarFotoIncidencia(id: Long, foto: FotoIncidencia): Boolean
     suspend fun cambiarEstadoIncidencia(id: Long, estado: EstadoIncidencia): Boolean
-    suspend fun purgarFotosAhora(): Int
 
     suspend fun guardarArticuloReglamento(articulo: ArticuloReglamento): Boolean
     suspend fun eliminarArticuloReglamento(id: Long): Boolean

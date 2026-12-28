@@ -826,6 +826,4 @@ object Catalogos {
     )
 
     val turnos = Turno.entries
-
-    const val DIAS_FOTO = 15L
 }

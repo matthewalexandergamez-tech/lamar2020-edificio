@@ -457,10 +457,11 @@ private fun MedidoresContenido(data: AppData, sesion: Usuario, viewModel: Condom
         item {
             ScreenHeader(
                 titulo = "Medidores y consumos",
-                subtitulo = if (puedeRegistrar) {
-                    "Registra lecturas con foto por periodo. Administración contrasta, fija costo y publica."
-                } else {
-                    "Historial de agua de tu departamento."
+                subtitulo = when {
+                    puedeRegistrar -> "Registra lecturas con foto por periodo. Administración contrasta, fija costo y publica."
+                    puedePublicar -> "Solo lectura de lecturas y fotos. Como administración fijas costos, publicas y " +
+                        "liquidas monedas de lavandería; las lecturas las registra conserjería."
+                    else -> "Historial de agua de tu departamento."
                 },
             )
         }

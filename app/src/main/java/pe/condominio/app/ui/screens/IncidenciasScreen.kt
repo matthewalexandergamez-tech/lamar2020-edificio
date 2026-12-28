@@ -57,7 +57,6 @@ import pe.condominio.app.ui.components.FotosConQuitar
 import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
-import pe.condominio.app.ui.components.SecondaryButton
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
@@ -111,25 +110,6 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
                         "Tus incidencias son privadas: solo tú y administración pueden verlas. Reporta con hora obligatoria y evidencia fotográfica."
                     },
                 )
-            }
-
-            if (esAdmin) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SecondaryButton(
-                        texto = "🧹 Purgar ahora fotos de más de 15 días",
-                        onClick = {
-                            viewModel.purgarFotosAhora { quitadas ->
-                                val mensaje = if (quitadas > 0) {
-                                    "Se eliminaron $quitadas foto(s) antigua(s)"
-                                } else {
-                                    "No hay fotos de más de 15 días"
-                                }
-                                Toast.makeText(context, mensaje, Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
 
             if (incidencias.isEmpty()) {

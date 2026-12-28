@@ -594,20 +594,6 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         backend.registrarMantenimientoDetalle(categoria, servicio, detalle, fecha, proximaRecarga)
     }
 
-    fun purgarFotosAhora(onResult: (Int) -> Unit) {
-        viewModelScope.launch {
-            val quitadas = try {
-                withContext(Dispatchers.IO) { backend.purgarFotosAhora() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "purgarFotosAhora falló", e)
-                0
-            }
-            onResult(quitadas)
-        }
-    }
-
     suspend fun crearFotoDesdeUri(uri: Uri): FotoIncidencia? = withContext(Dispatchers.IO) {
         PhotoManager.comprimirDesdeUri(app, uri)?.let { archivo ->
             FotoIncidencia(archivo = archivo, ts = Fechas.ahoraIso())

@@ -1,14 +1,17 @@
 package pe.condominio.app.ui.screens
 
-import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +25,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,18 +42,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import org.json.JSONArray
-import org.json.JSONObject
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Marker
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.Catalogos
 import pe.condominio.app.data.model.Directorio
 import pe.condominio.app.data.model.TipoDirectorio
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.domain.distanciaAlEdificio
+import pe.condominio.app.domain.formatearDistancia
 import pe.condominio.app.domain.localesComerciales
 import pe.condominio.app.domain.puedeGestionarLocalesComerciales
 import pe.condominio.app.ui.CondominioViewModel
@@ -65,24 +82,113 @@ import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
+import pe.condominio.app.ui.theme.AzulSuave
+import pe.condominio.app.ui.theme.Borde
+import pe.condominio.app.ui.theme.PrimarioOscuro
 import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 import java.util.Locale
 
 private const val RUBRO_TODOS = "TODOS"
+private const val USER_AGENT_MAPA = "LaMar2020Edificio/1.0"
 
 private fun etiquetaRubro(codigo: String): String =
     Catalogos.rubrosComerciales.firstOrNull { it.first == codigo }?.second ?: codigo.ifBlank { "Sin rubro" }
 
+/** Color del pin según el rubro del local comercial. */
+private fun colorRubro(codigo: String): Int = when (codigo) {
+    "COMIDA_RESTAURANTES" -> 0xFFE8590C.toInt()
+    "ABASTOS_BODEGAS" -> 0xFF0E8A5F.toInt()
+    "FARMACIAS" -> 0xFFC2255C.toInt()
+    "FERRETERIAS" -> 0xFF6B4FBB.toInt()
+    "GAS_AGUA" -> 0xFF1971C2.toInt()
+    else -> 0xFF1E3A8A.toInt()
+}
+
 /**
- * Plano comercial interactivo de Punta Hermosa (Leaflet + OpenStreetMap sobre WebView,
- * sin API keys de pago), centrado en el edificio. Incluye chips por rubro, lista
- * sincronizada, ficha con "Cómo llegar" y edición de locales para conserjería.
+ * Dibuja un pin (gota) de color con borde blanco para los marcadores de osmdroid.
+ * El bitmap se marca con la densidad de la pantalla para que su tamaño sea constante en dp.
  */
-@SuppressLint("SetJavaScriptEnabled")
+private fun pinDrawable(context: Context, color: Int): Drawable {
+    val density = context.resources.displayMetrics.density
+    val ancho = (30f * density).coerceAtLeast(24f).toInt()
+    val alto = (40f * density).coerceAtLeast(32f).toInt()
+    val bitmap = Bitmap.createBitmap(ancho, alto, Bitmap.Config.ARGB_8888)
+    bitmap.density = context.resources.displayMetrics.densityDpi
+    val canvas = Canvas(bitmap)
+
+    val radio = ancho * 0.42f
+    val cx = ancho / 2f
+    val cy = radio + 2f * density
+    val relleno = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.FILL
+    }
+    val borde = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+
+    // Punta inferior del pin
+    val punta = Path().apply {
+        moveTo(cx - radio * 0.55f, cy + radio * 0.65f)
+        lineTo(cx, alto - 2f * density)
+        lineTo(cx + radio * 0.55f, cy + radio * 0.65f)
+        close()
+    }
+    canvas.drawPath(punta, relleno)
+    canvas.drawCircle(cx, cy, radio, relleno)
+    canvas.drawPath(punta, borde)
+    canvas.drawCircle(cx, cy, radio, borde)
+    // Punto blanco central
+    canvas.drawCircle(cx, cy, radio * 0.36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    })
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+/** Abre la navegación GPS del teléfono; si no hay app de mapas, abre Google Maps en el navegador. */
+private fun abrirRutaGps(context: Context, lat: Double, lng: Double) {
+    val gmm = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng"))
+    try {
+        context.startActivity(gmm)
+    } catch (_: Exception) {
+        try {
+            context.startActivity(
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng"),
+                ),
+            )
+        } catch (_: Exception) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://google.com")))
+            } catch (_: Exception) {
+                Toast.makeText(context, "No se pudo abrir la ruta", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+private class EstadoMapa {
+    var mapView: MapView? = null
+    var marcadorEdificio: Marker? = null
+    var overlayEventos: MapEventsOverlay? = null
+    var marcadoresLocales: List<Marker> = emptyList()
+    var claveLocales: String = ""
+}
+
+/**
+ * Plano comercial de Punta Hermosa con OpenStreetMap nativo (osmdroid, sin API keys),
+ * centrado en el edificio. Incluye pines de colores por rubro, distancia desde el edificio,
+ * ruta GPS, ficha del local y edición para conserjería.
+ */
 @Composable
 fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val puedeGestionar = sesion.rol.puedeGestionarLocalesComerciales()
     val todos = remember(data.directorio) { data.localesComerciales().sortedBy { it.nombre } }
     var filtro by rememberSaveable { mutableStateOf(RUBRO_TODOS) }
@@ -104,8 +210,8 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
     var latitud by rememberSaveable { mutableStateOf("") }
     var longitud by rememberSaveable { mutableStateOf("") }
 
-    var mapaListo by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val estadoMapa = remember { EstadoMapa() }
+    val listState = rememberLazyListState()
 
     fun limpiarFormulario() {
         editingId = 0L
@@ -139,305 +245,317 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         mostrarFormulario = true
     }
 
+    val seleccionandoActual by rememberUpdatedState(seleccionandoMapa)
     val alTocarMapa by rememberUpdatedState<(Double, Double) -> Unit> { lat, lng ->
         latitud = String.format(Locale.US, "%.6f", lat)
         longitud = String.format(Locale.US, "%.6f", lng)
         seleccionandoMapa = false
         mostrarFormulario = true
     }
-    val alTocarMarcador by rememberUpdatedState<(Long) -> Unit> { id ->
-        detalleId = id
-    }
 
-    val bridge = remember {
-        object {
-            @JavascriptInterface
-            fun onMapClick(lat: Double, lng: Double) {
-                Handler(Looper.getMainLooper()).post { alTocarMapa(lat, lng) }
-            }
-
-            @JavascriptInterface
-            fun onMarkerClick(id: Double) {
-                Handler(Looper.getMainLooper()).post { alTocarMarcador(id.toLong()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> estadoMapa.mapView?.onResume()
+                Lifecycle.Event.ON_PAUSE -> estadoMapa.mapView?.onPause()
+                else -> Unit
             }
         }
-    }
-
-    val html = remember {
-        """
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-          <style>
-            html, body, #map { height: 100%; margin: 0; padding: 0; background: #E9EFF7; }
-            .leaflet-control-attribution { font-size: 9px; }
-          </style>
-        </head>
-        <body>
-          <div id="map"></div>
-          <script>
-            var EDIFICIO = [${Catalogos.EDIFICIO_LAT}, ${Catalogos.EDIFICIO_LNG}];
-            var map = L.map('map', { zoomControl: true }).setView(EDIFICIO, 15);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              maxZoom: 19,
-              attribution: '&copy; OpenStreetMap'
-            }).addTo(map);
-            L.circleMarker(EDIFICIO, {
-              radius: 8, color: '#1F4FD8', fillColor: '#1F4FD8', fillOpacity: 1, weight: 2
-            }).addTo(map).bindPopup('${Catalogos.EDIFICIO_NOMBRE}');
-            var markers = [];
-            var markerById = {};
-            var modoSeleccion = false;
-            function setModoSeleccion(activo) {
-              modoSeleccion = !!activo;
-              document.getElementById('map').style.cursor = modoSeleccion ? 'crosshair' : '';
-            }
-            map.on('click', function (e) {
-              if (modoSeleccion && window.AndroidMap) {
-                window.AndroidMap.onMapClick(e.latlng.lat, e.latlng.lng);
-              }
-            });
-            function setLocales(json) {
-              markers.forEach(function (m) { map.removeLayer(m); });
-              markers = [];
-              markerById = {};
-              var arr = [];
-              try { arr = JSON.parse(json); } catch (e) { arr = []; }
-              arr.forEach(function (loc) {
-                var m = L.circleMarker([loc.lat, loc.lng], {
-                  radius: 7, color: '#0B6E4F', fillColor: '#0E8A5F', fillOpacity: 0.95, weight: 2
-                }).addTo(map);
-                m.bindTooltip(loc.nombre, { direction: 'top', offset: [0, -6] });
-                m.on('click', function () {
-                  if (window.AndroidMap) window.AndroidMap.onMarkerClick(loc.id);
-                });
-                markers.push(m);
-                markerById[loc.id] = m;
-              });
-            }
-            function enfocarLocal(id) {
-              var m = markerById[id];
-              if (m) {
-                map.setView(m.getLatLng(), 17);
-                m.openTooltip();
-              }
-            }
-          </script>
-        </body>
-        </html>
-        """.trimIndent()
-    }
-
-    DisposableEffect(Unit) {
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            webViewRef?.removeJavascriptInterface("AndroidMap")
-            webViewRef?.destroy()
-            webViewRef = null
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            estadoMapa.mapView?.onDetach()
+            estadoMapa.mapView = null
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    LaunchedEffect(seleccionandoMapa) {
+        if (seleccionandoMapa) {
+            estadoMapa.mapView?.controller?.animateTo(
+                GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG),
+                17.0,
+                450L,
+            )
+            listState.animateScrollToItem(2)
+        }
+    }
+
+    LaunchedEffect(detalleId) {
+        val id = detalleId ?: return@LaunchedEffect
+        val local = todos.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        val lat = local.latitud ?: return@LaunchedEffect
+        val lng = local.longitud ?: return@LaunchedEffect
+        estadoMapa.mapView?.controller?.animateTo(GeoPoint(lat, lng), 17.0, 450L)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
             ScreenHeader(
                 titulo = "Plano comercial de Punta Hermosa",
-                subtitulo = "Mapa interactivo con los locales cerca del edificio. Filtra por rubro, toca un local y usa " +
-                    "«Cómo llegar (Ver ruta)».",
+                subtitulo = "Mapa nativo con los locales cerca del edificio. Toca un pin o una tarjeta para ver " +
+                    "la distancia y «Cómo llegar (GPS)».",
             )
         }
 
         if (seleccionandoMapa) {
-            AppCard(
+            item {
+                AppCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Toca el mapa para fijar la ubicación del local.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextoPrincipal,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SmallSecondaryButton(
+                            texto = "Volver al formulario",
+                            onClick = {
+                                seleccionandoMapa = false
+                                mostrarFormulario = true
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                    .height(340.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, Borde, RoundedCornerShape(18.dp)),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Toca el mapa para fijar la ubicación del local.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextoPrincipal,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SmallSecondaryButton(
-                        texto = "Volver al formulario",
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        val config = Configuration.getInstance()
+                        config.load(
+                            ctx.applicationContext,
+                            android.preference.PreferenceManager.getDefaultSharedPreferences(ctx.applicationContext),
+                        )
+                        config.userAgentValue = USER_AGENT_MAPA
+
+                        val map = MapView(ctx).apply {
+                            setTileSource(TileSourceFactory.MAPNIK)
+                            setMultiTouchControls(true)
+                            zoomController.setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT)
+                            setMinZoomLevel(5.0)
+                            setMaxZoomLevel(20.0)
+                            isTilesScaledToDpi = true
+                            controller.setZoom(16.0)
+                            controller.setCenter(
+                                GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG),
+                            )
+                        }
+
+                        val overlay = MapEventsOverlay(object : MapEventsReceiver {
+                            override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+                                if (seleccionandoActual) {
+                                    alTocarMapa(p.latitude, p.longitude)
+                                    return true
+                                }
+                                return false
+                            }
+
+                            override fun longPressHelper(p: GeoPoint): Boolean = false
+                        })
+                        map.overlays.add(overlay)
+                        estadoMapa.overlayEventos = overlay
+
+                        val edificio = Marker(map).apply {
+                            position = GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG)
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                            title = "La Mar 2020 — Aquí estás"
+                            snippet = "Edificio La Mar 2020 · Punta Hermosa"
+                            icon = pinDrawable(ctx, 0xFF1F4FD8.toInt())
+                            setOnMarkerClickListener { marker, _ ->
+                                marker.showInfoWindow()
+                                true
+                            }
+                        }
+                        map.overlays.add(edificio)
+                        estadoMapa.marcadorEdificio = edificio
+                        estadoMapa.mapView = map
+                        map
+                    },
+                    update = { map ->
+                        estadoMapa.mapView = map
+                        val clave = filtrados.joinToString("|") {
+                            "${it.id},${it.latitud},${it.longitud},${it.rubro}"
+                        }
+                        if (estadoMapa.claveLocales != clave) {
+                            estadoMapa.claveLocales = clave
+                            estadoMapa.marcadoresLocales.forEach { map.overlays.remove(it) }
+                            val nuevos = filtrados.mapNotNull { local ->
+                                val lat = local.latitud ?: return@mapNotNull null
+                                val lng = local.longitud ?: return@mapNotNull null
+                                Marker(map).apply {
+                                    position = GeoPoint(lat, lng)
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                                    title = local.nombre
+                                    snippet = "${local.categoria} · ${etiquetaRubro(local.rubro)}"
+                                    icon = pinDrawable(map.context, colorRubro(local.rubro))
+                                    setOnMarkerClickListener { _, _ ->
+                                        detalleId = local.id
+                                        true
+                                    }
+                                }
+                            }
+                            estadoMapa.marcadoresLocales = nuevos
+                            nuevos.forEach { map.overlays.add(it) }
+                            map.invalidate()
+                        }
+                    },
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val opciones = listOf(RUBRO_TODOS to "TODOS") + Catalogos.rubrosComerciales
+                opciones.forEach { (codigo, etiqueta) ->
+                    if (filtro == codigo) {
+                        SmallPrimaryButton(texto = etiqueta, onClick = {})
+                    } else {
+                        SmallSecondaryButton(texto = etiqueta, onClick = { filtro = codigo })
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "${filtrados.size} local(es) · ${etiquetaRubro(filtro)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                    modifier = Modifier.weight(1f),
+                )
+                if (puedeGestionar) {
+                    SmallPrimaryButton(
+                        texto = "＋ Nuevo local",
                         onClick = {
-                            seleccionandoMapa = false
-                            mostrarFormulario = true
+                            detalleId = null
+                            abrirNuevo()
                         },
                     )
                 }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val opciones = listOf(RUBRO_TODOS to "TODOS") + Catalogos.rubrosComerciales
-            opciones.forEach { (codigo, etiqueta) ->
-                if (filtro == codigo) {
-                    SmallPrimaryButton(texto = etiqueta, onClick = {})
-                } else {
-                    SmallSecondaryButton(
-                        texto = etiqueta,
-                        onClick = { filtro = codigo },
-                    )
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp)
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                super.onPageFinished(view, url)
-                                mapaListo = true
-                            }
-                        }
-                        addJavascriptInterface(bridge, "AndroidMap")
-                        loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
-                        webViewRef = this
-                    }
-                },
-                update = { webView ->
-                    webViewRef = webView
-                },
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "${filtrados.size} local(es) · ${etiquetaRubro(filtro)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextoSecundario,
-                modifier = Modifier.weight(1f),
-            )
-            if (puedeGestionar) {
-                SmallPrimaryButton(
-                    texto = "＋ Nuevo local",
-                    onClick = {
-                        detalleId = null
-                        abrirNuevo()
-                    },
-                )
-            }
-        }
-
-        LaunchedEffect(mapaListo, filtrados, seleccionandoMapa) {
-            if (!mapaListo) return@LaunchedEffect
-            val arr = JSONArray()
-            filtrados.forEach { local ->
-                val lat = local.latitud ?: return@forEach
-                val lng = local.longitud ?: return@forEach
-                arr.put(
-                    JSONObject().apply {
-                        put("id", local.id)
-                        put("nombre", local.nombre)
-                        put("lat", lat)
-                        put("lng", lng)
-                    },
-                )
-            }
-            val json = JSONObject.quote(arr.toString())
-            webViewRef?.evaluateJavascript(
-                "setModoSeleccion($seleccionandoMapa); setLocales($json);",
-                null,
-            )
-        }
-
-        LaunchedEffect(detalleId, mapaListo) {
-            val id = detalleId ?: return@LaunchedEffect
-            if (!mapaListo) return@LaunchedEffect
-            webViewRef?.evaluateJavascript("enfocarLocal($id);", null)
-        }
-
         if (filtrados.isEmpty()) {
-            Box(modifier = Modifier.padding(16.dp)) {
+            item {
                 AppCard { EmptyState("No hay locales comerciales para este rubro.") }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(filtrados, key = { it.id }) { local ->
-                    AppCard {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+            items(filtrados, key = { it.id }) { local ->
+                val distancia = data.distanciaAlEdificio(local)
+                AppCard {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
                                 text = local.nombre,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextoPrincipal,
                                 fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
                             )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "${local.categoria} · ${etiquetaRubro(local.rubro)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextoSecundario,
-                            )
-                            if (local.direccion.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "📍 ${local.direccion}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextoSecundario,
-                                )
-                            }
-                            if (local.telefono.isNotBlank()) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "📞 ${local.telefono}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextoSecundario,
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SmallPrimaryButton(
-                                    texto = "Ver ficha",
-                                    onClick = { detalleId = local.id },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (puedeGestionar) {
-                                    SmallSecondaryButton(
-                                        texto = "Editar",
-                                        onClick = {
-                                            detalleId = null
-                                            abrirEdicion(local)
-                                        },
+                            if (distancia != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AzulSuave)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "A ${formatearDistancia(distancia)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PrimarioOscuro,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                             }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${local.categoria} · ${etiquetaRubro(local.rubro)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextoSecundario,
+                        )
+                        if (local.direccion.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "📍 ${local.direccion}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextoSecundario,
+                            )
+                        }
+                        if (local.telefono.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "📞 ${local.telefono}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextoSecundario,
+                            )
+                        }
+                        if (distancia != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Distancia desde La Mar 2020: ${formatearDistancia(distancia)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextoPrincipal,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallPrimaryButton(
+                                texto = "Ver ficha",
+                                onClick = { detalleId = local.id },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (puedeGestionar) {
+                                SmallSecondaryButton(
+                                    texto = "Editar",
+                                    onClick = {
+                                        detalleId = null
+                                        abrirEdicion(local)
+                                    },
+                                )
+                            }
+                        }
+                        val lat = local.latitud
+                        val lng = local.longitud
+                        if (lat != null && lng != null) {
+                            Spacer(Modifier.height(8.dp))
+                            SmallSecondaryButton(
+                                texto = "Cómo llegar (GPS)",
+                                onClick = { abrirRutaGps(context, lat, lng) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
@@ -600,30 +718,9 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
             val local = filtrados.getOrNull(indice) ?: return@DetailPagerSheet
             DetalleLocalComercial(
                 local = local,
+                distancia = data.distanciaAlEdificio(local),
                 puedeGestionar = puedeGestionar,
-                onComoLlegar = { lat, lng ->
-                    val gmm = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng"))
-                    try {
-                        context.startActivity(gmm)
-                    } catch (_: Exception) {
-                        try {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng"),
-                                ),
-                            )
-                        } catch (_: Exception) {
-                            try {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://google.com")),
-                                )
-                            } catch (_: Exception) {
-                                Toast.makeText(context, "No se pudo abrir la ruta", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                },
+                onComoLlegar = { lat, lng -> abrirRutaGps(context, lat, lng) },
                 onEditar = {
                     detalleId = null
                     abrirEdicion(local)
@@ -646,6 +743,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
 @Composable
 private fun DetalleLocalComercial(
     local: Directorio,
+    distancia: Double?,
     puedeGestionar: Boolean,
     onComoLlegar: (Double, Double) -> Unit,
     onEditar: () -> Unit,
@@ -655,6 +753,7 @@ private fun DetalleLocalComercial(
     Spacer(Modifier.height(8.dp))
     DetailRow("Rubro", etiquetaRubro(local.rubro))
     DetailRow("Categoría", local.categoria)
+    if (distancia != null) DetailRow("Distancia", "${formatearDistancia(distancia)} desde La Mar 2020")
     if (local.direccion.isNotBlank()) DetailRow("Dirección / referencia", local.direccion)
     if (local.telefono.isNotBlank()) DetailRow("Teléfono", local.telefono)
     if (local.whatsapp.isNotBlank()) DetailRow("WhatsApp", local.whatsapp)
@@ -669,7 +768,7 @@ private fun DetalleLocalComercial(
     val lat = local.latitud
     val lng = local.longitud
     PrimaryButton(
-        texto = "Cómo llegar (Ver ruta)",
+        texto = "Cómo llegar (GPS)",
         onClick = { if (lat != null && lng != null) onComoLlegar(lat, lng) },
         modifier = Modifier.fillMaxWidth(),
         enabled = lat != null && lng != null,

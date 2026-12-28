@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.condominio.app.data.local.SeedData
 import pe.condominio.app.data.model.Catalogos
-import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.MantenimientoDetalle
 import pe.condominio.app.data.model.MonedaLavanderia
@@ -15,9 +14,7 @@ import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.TipoCompra
 import pe.condominio.app.data.model.TipoMedidor
 import pe.condominio.app.data.model.Usuario
-import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
 class ReglasTest {
     private val demo = SeedData.crear()
@@ -71,6 +68,16 @@ class ReglasTest {
 
         assertTrue(admin.rol.puedeLiquidarMonedasLavanderia())
         assertTrue(admin.rol.puedeResolverDanos())
+        assertTrue(admin.rol.puedePublicarMedidores())
+        assertFalse(admin.rol.puedeRegistrarMedidores())
+        assertFalse(admin.rol.puedeGestionarDirectorio())
+        assertTrue(admin.rol.puedeGestionarPadron())
+        assertTrue(conserje.rol.puedeRegistrarMedidores())
+        assertTrue(conserje.rol.puedeGestionarDirectorio())
+        assertTrue(conserje.rol.puedeGestionarPadron())
+        assertFalse(propietario101.rol.puedeGestionarPadron())
+        assertFalse(Rol.INQUILINO.puedeGestionarPadron())
+        assertFalse(propietario101.rol.puedeGestionarDirectorio())
         assertFalse(admin.rol.puedeGestionarPaquetes())
         assertFalse(admin.rol.puedeAutorizarRecojoPaquete())
         assertFalse(admin.rol.puedeGestionarReglamento())
@@ -164,13 +171,13 @@ class ReglasTest {
     }
 
     @Test
-    fun `foto con mas de 15 dias vence y foto reciente no`() {
-        val ahora = Instant.parse("2026-12-15T12:00:00Z")
-        val vieja = FotoIncidencia("vieja.jpg", ahora.minus(16, ChronoUnit.DAYS).toString())
-        val reciente = FotoIncidencia("reciente.jpg", ahora.minus(14, ChronoUnit.DAYS).toString())
-
-        assertTrue(fotoVencida(vieja, "2026-12-01", ahora))
-        assertFalse(fotoVencida(reciente, "2026-12-01", ahora))
+    fun `distancia al edificio usa haversine y formatea metros o kilometros`() {
+        assertEquals(0.0, distanciaMetros(-12.3335, -76.8245, -12.3335, -76.8245), 0.001)
+        val aprox = distanciaMetros(-12.3335, -76.8245, -12.3435, -76.8245)
+        assertEquals(1112.0, aprox, 8.0)
+        assertEquals("0 m", formatearDistancia(0.4))
+        assertEquals("850 m", formatearDistancia(850.0))
+        assertEquals("1.25 km", formatearDistancia(1250.0))
     }
 
     @Test
@@ -317,11 +324,11 @@ class ReglasTest {
     }
 
     @Test
-    fun `foto sin timestamp valido usa la fecha de la incidencia`() {
-        val ahora = Instant.parse("2026-12-15T12:00:00Z")
-        val sinTs = FotoIncidencia("foto.jpg", "fecha-invalida")
-
-        assertTrue(fotoVencida(sinTs, "2026-11-20", ahora))
-        assertFalse(fotoVencida(sinTs, "2026-12-10", ahora))
+    fun `directorio mide distancia desde el edificio y tolera locales sin coordenadas`() {
+        val conCoords = demo.directorio.first { it.latitud != null && it.longitud != null }
+        val distancia = demo.distanciaAlEdificio(conCoords)
+        assertTrue(distancia != null && distancia > 0.0)
+        val sinCoords = conCoords.copy(latitud = null, longitud = null)
+        assertEquals(null, demo.distanciaAlEdificio(sinCoords))
     }
 }

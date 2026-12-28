@@ -5,8 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import pe.condominio.app.data.model.FotoIncidencia
-import pe.condominio.app.domain.fotoVencida
 import java.time.Instant
 
 class FechasTest {
@@ -17,13 +15,6 @@ class FechasTest {
 
         val conZ = Fechas.parseIso("2026-12-15T12:00:00Z")
         assertEquals(Instant.parse("2026-12-15T12:00:00Z"), conZ)
-    }
-
-    @Test
-    fun `foto con timestamp offset tambien vence a los 15 dias`() {
-        val ahora = Instant.parse("2026-12-15T12:00:00Z")
-        val vieja = FotoIncidencia("vieja.jpg", "2026-11-20T10:00:00+00:00")
-        assertTrue(fotoVencida(vieja, "2026-11-20", ahora))
     }
 
     @Test

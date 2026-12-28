@@ -24,7 +24,6 @@ import pe.condominio.app.domain.*
 import pe.condominio.app.util.Fechas
 import pe.condominio.app.util.PhotoManager
 import java.io.File
-import java.time.Instant
 import kotlin.math.abs
 
 /**
@@ -82,7 +81,6 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 return
             }
             _sesion.value = usuario
-            purgarAutomaticoSiAdmin(usuario)
         } catch (e: CancellationException) {
             _cargando.value = false
             throw e
@@ -127,7 +125,6 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             }
             registrarEvento("Acceso", "${usuario.nombre} (${usuario.rol.label}) inició sesión")
             _sesion.value = usuario
-            purgarAutomaticoSiAdmin(usuario)
             null
         } catch (e: CancellationException) {
             throw e
@@ -2071,76 +2068,6 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             recargarSilencioso()
             true
         }
-    }
-
-    /* ============ PURGA DE FOTOS ============ */
-
-    override suspend fun purgarFotosAhora(): Int {
-        if (_sesion.value?.rol != Rol.ADMIN) return 0
-        val quitadas = try {
-            purgarFotosAdmin()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Purga de fotos falló", e)
-            0
-        }
-        if (quitadas > 0) recargarSilencioso()
-        return quitadas
-    }
-
-    private suspend fun purgarAutomaticoSiAdmin(usuario: Usuario) {
-        if (usuario.rol != Rol.ADMIN) return
-        val quitadas = purgarFotosAdmin()
-        if (quitadas > 0) recargarSilencioso()
-    }
-
-    /** Elimina de Storage y de la tabla las fotos con más de 15 días. Solo admin por RLS. */
-    private suspend fun purgarFotosAdmin(): Int {
-        val admin = _sesion.value ?: return 0
-        if (admin.rol != Rol.ADMIN) return 0
-
-        val ahora = Instant.now()
-        var quitadas = 0
-
-        for (incidencia in _data.value.incidencias) {
-            val vencidas = incidencia.fotos.filter { fotoVencida(it, incidencia.fecha, ahora) }
-            for (foto in vencidas) {
-                val storagePath = foto.storagePath ?: continue
-                val remoteId = foto.remoteId ?: continue
-                try {
-                    supabase.storage.from(BUCKET_FOTOS).delete(storagePath)
-                    supabase.postgrest.from("incidencia_fotos").delete {
-                        filter { eq("id", remoteId) }
-                    }
-                    PhotoManager.eliminarFoto(appContext, foto.archivo)
-                    quitadas++
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "No se pudo purgar la foto $storagePath", e)
-                }
-            }
-        }
-
-        if (quitadas > 0) {
-            try {
-                supabase.postgrest.rpc(
-                    "registrar_mantenimiento",
-                    buildJsonObject {
-                        put(
-                            "p_detalle",
-                            "Se eliminaron $quitadas foto(s) antigua(s) (> ${Catalogos.DIAS_FOTO} días)",
-                        )
-                    },
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "No se pudo registrar el evento de purga", e)
-            }
-        }
-        return quitadas
     }
 
     /* ============ CHECKLIST DIARIO ============ */
