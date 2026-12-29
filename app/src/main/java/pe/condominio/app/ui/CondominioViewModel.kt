@@ -1,6 +1,11 @@
 package pe.condominio.app.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -8,10 +13,12 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pe.condominio.app.data.alerts.RealtimeAlertManager
 import pe.condominio.app.data.backend.CondominioBackend
 import pe.condominio.app.data.backend.LocalCondominioBackend
 import pe.condominio.app.data.backend.SupabaseCondominioBackend
@@ -63,6 +70,15 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
     val data: StateFlow<AppData> = backend.data
     val sesion: StateFlow<Usuario?> = backend.sesion
     val cargando: StateFlow<Boolean> = backend.cargando
+    val pendientesOffline: StateFlow<Int> = backend.pendientesOffline
+    val sincronizandoOffline: StateFlow<Boolean> = backend.sincronizandoOffline
+    val avisosOffline: SharedFlow<String> = backend.avisosOffline
+
+    /** Alertas en tiempo real (solo en modo Supabase). */
+    private val alertasRealtime: RealtimeAlertManager? =
+        if (SupabaseConfig.configurado) RealtimeAlertManager(application) else null
+
+    private var callbackRed: ConnectivityManager.NetworkCallback? = null
 
     /** Módulo privado del conserje: archivo local, nunca se sincroniza. */
     private val rutinasRepo = RutinasRepository(application)
@@ -76,6 +92,19 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         AlarmasLocales.crearCanal(app)
+
+        // Alertas mientras la sesión esté activa; al iniciar sesión también se reintenta la cola.
+        viewModelScope.launch {
+            backend.sesion.collect { usuario ->
+                if (usuario == null) {
+                    alertasRealtime?.detener()
+                } else {
+                    alertasRealtime?.iniciar(usuario)
+                    sincronizarOfflineEnSegundoPlano()
+                }
+            }
+        }
+
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { backend.iniciar() }
@@ -84,7 +113,89 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
             } catch (e: Exception) {
                 Log.w(TAG, "No se pudo iniciar el backend", e)
             }
+            // Si la sesión ya estaba restaurada, subir pendientes al abrir la app.
+            if (backend.sesion.value != null) sincronizarOfflineEnSegundoPlano()
         }
+
+        registrarCallbackRed()
+    }
+
+    /** Reintenta la cola offline y las alertas al volver la conexión. */
+    private fun registrarCallbackRed() {
+        try {
+            val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    viewModelScope.launch {
+                        sincronizarOfflineEnSegundoPlano()
+                        verificarAlertas()
+                    }
+                }
+            }
+            manager.registerNetworkCallback(request, callback)
+            callbackRed = callback
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo registrar el callback de red", e)
+        }
+    }
+
+    /** Llamado por la actividad al reanudar la app: revisa alertas y cola offline. */
+    fun alReanudar() {
+        val usuario = backend.sesion.value ?: return
+        // iniciar() ya dispara una verificación inmediata si el manager está activo.
+        alertasRealtime?.iniciar(usuario)
+        sincronizarOfflineEnSegundoPlano()
+    }
+
+    private suspend fun verificarAlertas() {
+        try {
+            alertasRealtime?.verificarAhora()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudieron verificar las alertas", e)
+        }
+    }
+
+    /** Botón manual «Sincronizar ahora» del banner de pendientes. */
+    fun sincronizarOffline() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { backend.sincronizarOffline() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "sincronizarOffline falló", e)
+            }
+        }
+    }
+
+    private fun sincronizarOfflineEnSegundoPlano() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { backend.sincronizarOffline() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "sincronizarOffline falló", e)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        callbackRed?.let { callback ->
+            runCatching {
+                (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        callbackRed = null
+        alertasRealtime?.liberar()
+        super.onCleared()
     }
 
     /* ============ SESIÓN ============ */

@@ -1,5 +1,6 @@
 package pe.condominio.app.data.backend
 
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.ArticuloReglamento
@@ -29,6 +30,16 @@ interface CondominioBackend {
     val data: StateFlow<AppData>
     val sesion: StateFlow<Usuario?>
     val cargando: StateFlow<Boolean>
+
+    /** Registros críticos del conserje pendientes de sincronizar (solo aplica en modo Supabase). */
+    val pendientesOffline: StateFlow<Int>
+    val sincronizandoOffline: StateFlow<Boolean>
+
+    /** Avisos globales para la UI (guardado offline, sincronización completada). */
+    val avisosOffline: SharedFlow<String>
+
+    /** Reintenta subir la cola offline del usuario actual. Devuelve cuántas operaciones subió. */
+    suspend fun sincronizarOffline(): Int
 
     suspend fun iniciar()
     suspend fun login(email: String, password: String): String?

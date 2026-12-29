@@ -9,16 +9,30 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pe.condominio.app.R
 import pe.condominio.app.data.model.*
+import pe.condominio.app.data.offline.DatosOperacionOffline
+import pe.condominio.app.data.offline.MENSAJE_GUARDADO_OFFLINE
+import pe.condominio.app.data.offline.OfflineSyncQueue
+import pe.condominio.app.data.offline.OperacionOffline
+import pe.condominio.app.data.offline.TipoOperacionOffline
+import pe.condominio.app.data.offline.esErrorDeRed
 import pe.condominio.app.data.remote.*
 import pe.condominio.app.domain.*
 import pe.condominio.app.util.Fechas
@@ -40,13 +54,42 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
     private val _data = MutableStateFlow(AppData())
     private val _sesion = MutableStateFlow<Usuario?>(null)
     private val _cargando = MutableStateFlow(true)
+    private val _pendientesOffline = MutableStateFlow(0)
+    private val _sincronizandoOffline = MutableStateFlow(false)
+    private val _avisosOffline = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Cola persistente de operaciones críticas del conserje cuando falla la red. */
+    private val colaOffline = OfflineSyncQueue(File(appContext.filesDir, OfflineSyncQueue.ARCHIVO))
+
+    /** Último perfil conocido para poder reabrir la app sin conexión y no perder la cola. */
+    private val prefsSesion by lazy {
+        appContext.getSharedPreferences(PREFS_SESION_CACHE, Context.MODE_PRIVATE)
+    }
+
+    /** False si los datos aún no se pudieron descargar (p. ej. la app se abrió sin internet). */
+    @Volatile
+    private var datosCargados = false
+
+    /** Última copia de AppData para poder abrir la app sin conexión y seguir encolando registros. */
+    private val archivoDatosCache = File(appContext.filesDir, "datos_cache.json")
+    private val jsonCache = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     override val data: StateFlow<AppData> = _data.asStateFlow()
     override val sesion: StateFlow<Usuario?> = _sesion.asStateFlow()
     override val cargando: StateFlow<Boolean> = _cargando.asStateFlow()
+    override val pendientesOffline: StateFlow<Int> = _pendientesOffline.asStateFlow()
+    override val sincronizandoOffline: StateFlow<Boolean> = _sincronizandoOffline.asStateFlow()
+    override val avisosOffline: SharedFlow<String> = _avisosOffline.asSharedFlow()
 
     /** Evita volver a descargar la misma foto en cada recarga. */
     private val cacheFotos = mutableMapOf<String, FotoIncidencia?>()
+
+    init {
+        actualizarPendientes()
+    }
 
     /* ============ SESIÓN ============ */
 
@@ -60,27 +103,57 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 return
             }
 
-            var perfil = obtenerPerfil(userId)
-            if (perfil == null) {
-                // Cuenta creada por autoregistro pero sin perfil (p. ej. correo recién confirmado).
-                activarCuenta(null)
-                perfil = obtenerPerfil(userId)
+            var sinRed = false
+            val perfil: PerfilDto? = try {
+                var p = obtenerPerfil(userId)
+                if (p == null) {
+                    // Cuenta creada por autoregistro pero sin perfil (p. ej. correo recién confirmado).
+                    activarCuenta(null)
+                    p = obtenerPerfil(userId)
+                }
+                p
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!esErrorDeRed(e)) throw e
+                sinRed = true
+                null
             }
-            if (perfil == null) {
-                runCatching { supabase.auth.signOut() }
+
+            // Sin red se usa el último perfil guardado en el dispositivo para conservar la sesión
+            // y poder subir la cola offline en cuanto vuelva la conexión.
+            val usuario = perfil?.aUsuario() ?: if (sinRed) leerUsuarioCache(userId) else null
+            if (usuario == null) {
+                if (!sinRed) runCatching { supabase.auth.signOut() }
                 _cargando.value = false
                 return
             }
+            guardarUsuarioCache(usuario)
 
-            val usuario = perfil.aUsuario()
-            cargarDatos()
-            if (usuario.rol == Rol.INQUILINO && !tieneAccesoInquilino(usuario)) {
+            if (!sinRed) {
+                try {
+                    cargarDatos()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!esErrorDeRed(e)) throw e
+                    Log.w(TAG, "Sin conexión al abrir la app: se conserva la sesión en modo offline", e)
+                    sinRed = true
+                }
+            }
+            if (!sinRed && usuario.rol == Rol.INQUILINO && !tieneAccesoInquilino(usuario)) {
                 runCatching { supabase.auth.signOut() }
                 _sesion.value = null
                 _data.value = AppData()
+                limpiarUsuarioCache()
                 return
             }
+            if (sinRed) {
+                // Sin conexión: mostrar los últimos datos conocidos para que la UI siga operativa.
+                leerDatosCache()?.let { _data.value = it }
+            }
             _sesion.value = usuario
+            actualizarPendientes()
         } catch (e: CancellationException) {
             _cargando.value = false
             throw e
@@ -116,15 +189,18 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             }
 
             val usuario = perfil.aUsuario()
+            guardarUsuarioCache(usuario)
             cargarDatos()
             if (usuario.rol == Rol.INQUILINO && !tieneAccesoInquilino(usuario)) {
                 runCatching { supabase.auth.signOut() }
                 _sesion.value = null
                 _data.value = AppData()
+                limpiarUsuarioCache()
                 return "Tu acceso como inquilino temporal venció. Contacta al propietario."
             }
             registrarEvento("Acceso", "${usuario.nombre} (${usuario.rol.label}) inició sesión")
             _sesion.value = usuario
+            actualizarPendientes()
             null
         } catch (e: CancellationException) {
             throw e
@@ -146,6 +222,10 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             _sesion.value = null
             _data.value = AppData()
             cacheFotos.clear()
+            datosCargados = false
+            limpiarUsuarioCache()
+            runCatching { archivoDatosCache.delete() }
+            actualizarPendientes()
         }
     }
 
@@ -177,9 +257,11 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             }
 
             val usuario = perfil.aUsuario()
+            guardarUsuarioCache(usuario)
             registrarEvento("Acceso", "Activó su cuenta de ${usuario.rol.label} ($correoLimpio)")
             cargarDatos()
             _sesion.value = usuario
+            actualizarPendientes()
             null
         } catch (e: CancellationException) {
             throw e
@@ -194,6 +276,56 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         supabase.postgrest.from("perfiles")
             .select { filter { eq("id", userId) } }
             .decodeSingleOrNull<PerfilDto>()
+
+    private fun guardarUsuarioCache(usuario: Usuario) {
+        prefsSesion.edit()
+            .putString(CACHE_ID, usuario.id)
+            .putString(CACHE_NOMBRE, usuario.nombre)
+            .putString(CACHE_EMAIL, usuario.email)
+            .putString(CACHE_ROL, usuario.rol.label)
+            .putString(CACHE_DEPTO, usuario.depto)
+            .apply()
+    }
+
+    private fun leerUsuarioCache(userId: String): Usuario? {
+        val prefs = prefsSesion
+        if (prefs.getString(CACHE_ID, null) != userId) return null
+        val rol = Rol.fromKey(prefs.getString(CACHE_ROL, null).orEmpty()) ?: return null
+        val nombre = prefs.getString(CACHE_NOMBRE, null)?.takeIf { it.isNotBlank() } ?: return null
+        val email = prefs.getString(CACHE_EMAIL, null).orEmpty()
+        return Usuario(
+            id = userId,
+            nombre = nombre,
+            email = email,
+            password = "",
+            rol = rol,
+            depto = prefs.getString(CACHE_DEPTO, null),
+        )
+    }
+
+    private fun limpiarUsuarioCache() {
+        prefsSesion.edit().clear().apply()
+    }
+
+    private suspend fun guardarDatosCache(data: AppData) {
+        withContext(Dispatchers.IO) {
+            try {
+                archivoDatosCache.writeText(jsonCache.encodeToString(data))
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo guardar la copia local de datos", e)
+            }
+        }
+    }
+
+    private suspend fun leerDatosCache(): AppData? = withContext(Dispatchers.IO) {
+        if (!archivoDatosCache.exists()) return@withContext null
+        try {
+            jsonCache.decodeFromString<AppData>(archivoDatosCache.readText())
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo leer la copia local de datos", e)
+            null
+        }
+    }
 
     private suspend fun activarCuenta(nombre: String?): Boolean = try {
         supabase.postgrest.rpc(
@@ -616,6 +748,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 )
             },
         )
+        datosCargados = true
+        guardarDatosCache(_data.value)
     }
 
     /** Carga opcional de tablas nuevas: si aún no se ejecutó la migración, no rompe la app. */
@@ -709,6 +843,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Los fallos de red se propagan para que la operación crítica se encole offline.
+            if (esErrorDeRed(e)) throw e
             Log.w(TAG, "No se pudo subir la foto $path", e)
             null
         }
@@ -940,7 +1076,23 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val destinatarioLimpio = destinatario.trim()
         if (deptoLimpio.isBlank() || remLimpio.isBlank() || destinatarioLimpio.isBlank()) return false
 
-        return ejecutar("registrarPaquete") {
+        val operacion = OperacionOffline(
+            tipo = TipoOperacionOffline.PAQUETE,
+            usuarioId = usuario.id,
+            usuarioNombre = usuario.nombre,
+            rol = usuario.rol.label,
+            creado = Fechas.ahoraIso(),
+            datos = DatosOperacionOffline(
+                depto = deptoLimpio,
+                tipoPaquete = tipo.label,
+                destinatario = destinatarioLimpio,
+                remitente = remLimpio,
+                descripcion = descripcion.trim(),
+                condicion = condicion.label,
+            ),
+            fotos = listOfNotNull(foto?.archivo?.let { File(it).name }?.takeIf { it.isNotBlank() }),
+        )
+        return ejecutarConCola(operacion) {
             val path = foto?.let { subirFotoPara(usuario, "paquetes", it) }
             supabase.postgrest.from("paquetes").insert(
                 PaqueteInsert(
@@ -1053,8 +1205,27 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val nombre = visitante.trim()
         val deptoLimpio = depto.trim()
         if (nombre.isBlank() || deptoLimpio.isBlank()) return false
+        val horaIngreso = Fechas.horaActualDb()
 
-        return ejecutar("registrarVisita") {
+        val operacion = OperacionOffline(
+            tipo = TipoOperacionOffline.VISITA,
+            usuarioId = usuario.id,
+            usuarioNombre = usuario.nombre,
+            rol = usuario.rol.label,
+            creado = Fechas.ahoraIso(),
+            datos = DatosOperacionOffline(
+                depto = deptoLimpio,
+                visitante = nombre,
+                motivo = motivo.trim(),
+                tipoAcceso = tipo.label,
+                autorizadoPor = autorizadoPor.trim(),
+                horaIngreso = horaIngreso,
+            ),
+            fotos = listOfNotNull(
+                fotoDocumento?.archivo?.let { File(it).name }?.takeIf { it.isNotBlank() },
+            ),
+        )
+        return ejecutarConCola(operacion) {
             val pathDocumento = fotoDocumento?.let { subirFotoPara(usuario, "verificacion", it) }
             supabase.postgrest.from("visitas").insert(
                 VisitaInsert(
@@ -1063,7 +1234,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     motivo = motivo.trim(),
                     tipo = tipo.label,
                     estado = EstadoAcceso.EN_EDIFICIO.label,
-                    horaIngreso = Fechas.horaActualDb(),
+                    horaIngreso = horaIngreso,
                     registradoPor = usuario.id,
                     registradoPorNombre = usuario.nombre,
                     autorizadoPor = autorizadoPor.trim(),
@@ -1505,7 +1676,28 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             .maxByOrNull { it.id }
             ?.lecturaActual
 
-        return ejecutar("guardarMedidor") {
+        val operacion = OperacionOffline(
+            tipo = TipoOperacionOffline.MEDIDOR,
+            usuarioId = usuario.id,
+            usuarioNombre = usuario.nombre,
+            rol = usuario.rol.label,
+            creado = Fechas.ahoraIso(),
+            datos = DatosOperacionOffline(
+                medidorId = medidor.id,
+                periodo = medidor.periodo.trim(),
+                tipoMedidor = medidor.tipo.label,
+                depto = medidor.depto?.takeIf { it.isNotBlank() },
+                lecturaAnterior = anterior,
+                lecturaActual = medidor.lecturaActual,
+                costo = medidor.costo,
+                notas = medidor.notas.trim(),
+                publicado = medidor.publicado,
+            ),
+            fotos = listOfNotNull(
+                medidor.foto?.archivo?.let { File(it).name }?.takeIf { it.isNotBlank() },
+            ),
+        )
+        return ejecutarConCola(operacion) {
             val path = medidor.foto?.let { subirFotoPara(usuario, "medidores", it) }
             if (medidor.id == 0L) {
                 supabase.postgrest.from("medidores").insert(
@@ -1776,7 +1968,19 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         if (cantidad <= 0) return false
         if (_data.value.departamentos.none { it.numero == deptoLimpio }) return false
 
-        return ejecutar("registrarMonedasLavanderia") {
+        val operacion = OperacionOffline(
+            tipo = TipoOperacionOffline.MONEDAS_LAVANDERIA,
+            usuarioId = usuario.id,
+            usuarioNombre = usuario.nombre,
+            rol = usuario.rol.label,
+            creado = Fechas.ahoraIso(),
+            datos = DatosOperacionOffline(
+                depto = deptoLimpio,
+                cantidad = cantidad,
+                notas = notas.trim(),
+            ),
+        )
+        return ejecutarConCola(operacion) {
             supabase.postgrest.from("monedas_lavanderia").insert(
                 MonedaLavanderiaInsert(
                     depto = deptoLimpio,
@@ -1833,8 +2037,21 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val ubicacionLimpia = ubicacion.trim().ifBlank { return false }
         if (foto.archivo.isBlank()) return false
 
-        return ejecutar("reportarDano") {
-            val path = subirFotoPara(usuario, "danos", foto) ?: return@ejecutar false
+        val operacion = OperacionOffline(
+            tipo = TipoOperacionOffline.DANO,
+            usuarioId = usuario.id,
+            usuarioNombre = usuario.nombre,
+            rol = usuario.rol.label,
+            creado = Fechas.ahoraIso(),
+            datos = DatosOperacionOffline(
+                objeto = objetoLimpio,
+                ubicacion = ubicacionLimpia,
+                descripcion = descripcion.trim(),
+            ),
+            fotos = listOf(File(foto.archivo).name),
+        )
+        return ejecutarConCola(operacion) {
+            val path = subirFotoPara(usuario, "danos", foto) ?: return@ejecutarConCola false
             supabase.postgrest.from("reporte_danos_reparaciones").insert(
                 ReporteDanoInsert(
                     objeto = objetoLimpio,
@@ -1896,7 +2113,21 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
         if (servicio == "EXTINTORES_RECARGA" && detalle.isBlank()) return false
 
-        return ejecutar("registrarMantenimientoDetalle") {
+        val operacion = OperacionOffline(
+            tipo = TipoOperacionOffline.MANTENIMIENTO_DETALLE,
+            usuarioId = usuario.id,
+            usuarioNombre = usuario.nombre,
+            rol = usuario.rol.label,
+            creado = Fechas.ahoraIso(),
+            datos = DatosOperacionOffline(
+                categoria = categoria.trim(),
+                servicio = servicio.trim(),
+                detalle = detalle.trim(),
+                fecha = fechaDb,
+                proximaRecarga = proximaDb,
+            ),
+        )
+        return ejecutarConCola(operacion) {
             supabase.postgrest.from("mantenimientos_detalle").insert(
                 MantenimientoDetalleInsert(
                     categoria = categoria.trim(),
@@ -2290,6 +2521,254 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
     }
 
+    /* ============ COLA OFFLINE ============ */
+
+    override suspend fun sincronizarOffline(): Int {
+        if (!_sincronizandoOffline.compareAndSet(false, true)) return 0
+        var sincronizadas = 0
+        try {
+            val usuario = _sesion.value ?: return 0
+            val pendientes = colaOffline.pendientesDe(usuario.id)
+            for (operacion in pendientes) {
+                if (_sesion.value?.id != usuario.id) break
+                try {
+                    ejecutarOperacionOffline(usuario, operacion)
+                    colaOffline.eliminar(operacion.id)
+                    operacion.fotos.forEach { PhotoManager.eliminarFoto(appContext, it) }
+                    sincronizadas++
+                    actualizarPendientes()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (esErrorDeRed(e)) {
+                        Log.w(TAG, "Sin red al sincronizar ${operacion.tipo}; se conserva en la cola", e)
+                        break
+                    }
+                    Log.w(TAG, "Operación offline ${operacion.tipo} rechazada; se descarta", e)
+                    colaOffline.eliminar(operacion.id)
+                    operacion.fotos.forEach { PhotoManager.eliminarFoto(appContext, it) }
+                    actualizarPendientes()
+                }
+            }
+            // También recarga si la app se abrió sin internet y aún no tenía datos en memoria.
+            if (sincronizadas > 0 || !datosCargados) {
+                recargarSilencioso()
+            }
+            if (sincronizadas > 0) {
+                _avisosOffline.tryEmit(
+                    if (sincronizadas == 1) {
+                        "Se sincronizó 1 registro pendiente."
+                    } else {
+                        "Se sincronizaron $sincronizadas registros pendientes."
+                    },
+                )
+            }
+            return sincronizadas
+        } finally {
+            _sincronizandoOffline.value = false
+            actualizarPendientes()
+        }
+    }
+
+    private fun actualizarPendientes() {
+        val usuarioId = _sesion.value?.id
+        _pendientesOffline.value = if (usuarioId == null) {
+            colaOffline.listar().size
+        } else {
+            colaOffline.pendientesDe(usuarioId).size
+        }
+    }
+
+    /**
+     * Ejecuta una operación crítica; si falla por red y el usuario es CONSERJE, la guarda
+     * en la cola offline y devuelve true para que la UI continúe su flujo normal de éxito.
+     */
+    private suspend fun ejecutarConCola(
+        operacion: OperacionOffline,
+        bloque: suspend () -> Boolean,
+    ): Boolean = try {
+        bloque()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val usuario = _sesion.value
+        if (esErrorDeRed(e) && usuario != null && usuario.rol == Rol.CONSERJE) {
+            Log.w(TAG, "Sin red en ${operacion.tipo}: se guarda en la cola offline", e)
+            encolarOffline(
+                operacion.copy(
+                    usuarioId = usuario.id,
+                    usuarioNombre = usuario.nombre,
+                    rol = usuario.rol.label,
+                ),
+            )
+            true
+        } else {
+            Log.w(TAG, "${operacion.tipo} falló", e)
+            false
+        }
+    }
+
+    private fun encolarOffline(operacion: OperacionOffline) {
+        colaOffline.agregar(operacion)
+        actualizarPendientes()
+        _avisosOffline.tryEmit(MENSAJE_GUARDADO_OFFLINE)
+    }
+
+    private suspend fun ejecutarOperacionOffline(usuario: Usuario, operacion: OperacionOffline) {
+        val d = operacion.datos
+        when (operacion.tipo) {
+            TipoOperacionOffline.MEDIDOR -> {
+                val path = operacion.fotos.firstOrNull()?.let { subirFotoOffline(usuario, "medidores", it) }
+                val lectura = d.lecturaActual ?: error("Medidor sin lectura")
+                if (d.medidorId == 0L) {
+                    supabase.postgrest.from("medidores").insert(
+                        MedidorInsert(
+                            periodo = d.periodo,
+                            tipo = d.tipoMedidor,
+                            depto = d.depto?.takeIf { it.isNotBlank() },
+                            lecturaAnterior = d.lecturaAnterior,
+                            lecturaActual = lectura,
+                            fotoStoragePath = path,
+                            costo = d.costo,
+                            notas = d.notas,
+                            publicado = d.publicado,
+                            registradoPor = usuario.id,
+                            registradoPorNombre = operacion.usuarioNombre,
+                        ),
+                    ) { select() }.decodeSingle<MedidorDto>()
+                } else {
+                    supabase.postgrest.from("medidores").update(
+                        {
+                            set("periodo", d.periodo)
+                            set("tipo", d.tipoMedidor)
+                            set("depto", d.depto)
+                            set("lectura_anterior", d.lecturaAnterior)
+                            set("lectura_actual", lectura)
+                            if (path != null) set("foto_storage_path", path)
+                            set("notas", d.notas)
+                        },
+                    ) {
+                        select()
+                        filter { eq("id", d.medidorId) }
+                    }.decodeSingle<MedidorDto>()
+                }
+                registrarEvento(
+                    "Medidor",
+                    "Registró lectura ${d.tipoMedidor} ${d.depto ?: "general"} · ${d.periodo}: $lectura",
+                )
+            }
+
+            TipoOperacionOffline.DANO -> {
+                val archivo = operacion.fotos.firstOrNull() ?: error("Daño sin foto local")
+                val path = subirFotoOffline(usuario, "danos", archivo)
+                    ?: error("No se pudo subir la foto del daño")
+                supabase.postgrest.from("reporte_danos_reparaciones").insert(
+                    ReporteDanoInsert(
+                        objeto = d.objeto,
+                        ubicacion = d.ubicacion,
+                        descripcion = d.descripcion,
+                        fotoStoragePath = path,
+                        reportadoPor = usuario.id,
+                        reportadoPorNombre = operacion.usuarioNombre,
+                    ),
+                ) { select() }.decodeSingle<ReporteDanoDto>()
+                registrarEvento("Daños", "Reportó daño: ${d.objeto} (${d.ubicacion}) con foto")
+            }
+
+            TipoOperacionOffline.MONEDAS_LAVANDERIA -> {
+                val depto = d.depto.orEmpty()
+                supabase.postgrest.from("monedas_lavanderia").insert(
+                    MonedaLavanderiaInsert(
+                        depto = depto,
+                        cantidad = d.cantidad,
+                        notas = d.notas,
+                        registradoPor = usuario.id,
+                        registradoPorNombre = operacion.usuarioNombre,
+                    ),
+                ) { select() }.decodeSingle<MonedaLavanderiaDto>()
+                registrarEvento("Lavandería", "Registró ${d.cantidad} moneda(s) para Depto. $depto")
+            }
+
+            TipoOperacionOffline.MANTENIMIENTO_DETALLE -> {
+                supabase.postgrest.from("mantenimientos_detalle").insert(
+                    MantenimientoDetalleInsert(
+                        categoria = d.categoria,
+                        servicio = d.servicio,
+                        detalle = d.detalle,
+                        fecha = d.fecha,
+                        proximaRecarga = d.proximaRecarga,
+                        registradoPor = usuario.id,
+                        registradoPorNombre = operacion.usuarioNombre,
+                    ),
+                ) { select() }.decodeSingle<MantenimientoDetalleDto>()
+                registrarEvento(
+                    "Mantenimientos",
+                    "Registró visita técnica: ${d.servicio} (${d.fecha})",
+                )
+            }
+
+            TipoOperacionOffline.PAQUETE -> {
+                val depto = d.depto.orEmpty()
+                val path = operacion.fotos.firstOrNull()?.let { subirFotoOffline(usuario, "paquetes", it) }
+                supabase.postgrest.from("paquetes").insert(
+                    PaqueteInsert(
+                        depto = depto,
+                        remitente = d.remitente,
+                        descripcion = d.descripcion,
+                        tipo = d.tipoPaquete,
+                        destinatario = d.destinatario,
+                        registradoPor = usuario.id,
+                        registradoPorNombre = operacion.usuarioNombre,
+                        fotoStoragePath = path,
+                        condicion = d.condicion,
+                    ),
+                ) { select() }.decodeSingle<PaqueteDto>()
+                registrarEvento(
+                    "Paquete",
+                    "Registró ${d.tipoPaquete.lowercase()} (${d.condicion}) para Depto. $depto " +
+                        "(${d.remitente}) · destinatario: ${d.destinatario}",
+                )
+            }
+
+            TipoOperacionOffline.VISITA -> {
+                val depto = d.depto.orEmpty()
+                val pathDocumento = operacion.fotos.firstOrNull()?.let {
+                    subirFotoOffline(usuario, "verificacion", it)
+                }
+                supabase.postgrest.from("visitas").insert(
+                    VisitaInsert(
+                        visitante = d.visitante,
+                        depto = depto,
+                        motivo = d.motivo,
+                        tipo = d.tipoAcceso,
+                        estado = EstadoAcceso.EN_EDIFICIO.label,
+                        horaIngreso = d.horaIngreso.ifBlank { Fechas.horaActualDb() },
+                        registradoPor = usuario.id,
+                        registradoPorNombre = operacion.usuarioNombre,
+                        autorizadoPor = d.autorizadoPor,
+                        registradoPorRol = operacion.rol,
+                        fotoDocumento = pathDocumento,
+                    ),
+                ) { select() }.decodeSingle<VisitaDto>()
+                registrarEvento(
+                    "Acceso",
+                    "Ingreso de ${d.visitante} (${d.tipoAcceso}) al Depto. $depto" +
+                        if (d.autorizadoPor.isNotBlank()) " · autoriza ${d.autorizadoPor}" else "",
+                )
+            }
+        }
+    }
+
+    private suspend fun subirFotoOffline(usuario: Usuario, carpeta: String, archivo: String): String? {
+        val nombre = File(archivo).name
+        if (nombre.isBlank()) return null
+        val local = PhotoManager.archivoDeFoto(appContext, nombre)
+        if (!local.exists()) return null
+        val path = "${usuario.id}/$carpeta/${System.currentTimeMillis()}_$nombre"
+        supabase.storage.from(BUCKET_FOTOS).upload(path, local.readBytes())
+        return path
+    }
+
     /* ============ APOYO ============ */
 
     private suspend fun registrarEvento(tipo: String, detalle: String) {
@@ -2382,5 +2861,11 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
     companion object {
         private const val TAG = "SupabaseBackend"
         private const val BUCKET_FOTOS = "incidencias"
+        private const val PREFS_SESION_CACHE = "condominio_sesion_cache"
+        private const val CACHE_ID = "id"
+        private const val CACHE_NOMBRE = "nombre"
+        private const val CACHE_EMAIL = "email"
+        private const val CACHE_ROL = "rol"
+        private const val CACHE_DEPTO = "depto"
     }
 }

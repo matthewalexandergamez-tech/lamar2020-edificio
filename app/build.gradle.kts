@@ -99,6 +99,7 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.supabase.auth.kt)
     implementation(libs.supabase.postgrest.kt)
+    implementation(libs.supabase.realtime.kt)
     implementation(libs.supabase.storage.kt)
     implementation(libs.ktor.client.okhttp)
 

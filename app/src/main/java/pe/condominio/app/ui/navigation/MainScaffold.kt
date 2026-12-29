@@ -1,5 +1,6 @@
 package pe.condominio.app.ui.navigation
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +72,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +84,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import pe.condominio.app.R
 import pe.condominio.app.data.model.AppData
@@ -173,6 +178,17 @@ fun MainScaffold(
     val tabSeleccionado = tabDesdeRuta(AppDestination.desdeRuta(rutaActual), rutaActual)
     // El Panel tiene su propio Hero a pantalla completa (con botón de menú propio).
     val esPanel = rutaActual == AppDestination.PANEL.route
+
+    val pendientesOffline by viewModel.pendientesOffline.collectAsStateWithLifecycle()
+    val sincronizandoOffline by viewModel.sincronizandoOffline.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Avisos globales: guardado en modo sin conexión y sincronización completada.
+    LaunchedEffect(Unit) {
+        viewModel.avisosOffline.collect { mensaje ->
+            Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
+        }
+    }
 
     fun navegarA(ruta: String, comoTab: Boolean = false) {
         if (ruta == rutaActual) return
@@ -308,13 +324,26 @@ fun MainScaffold(
                 }
             },
         ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = AppDestination.PANEL.route,
+            Column(
                 modifier = Modifier
                     .padding(innerPadding)
                     .fillMaxSize(),
             ) {
+                if (pendientesOffline > 0) {
+                    BannerOffline(
+                        pendientes = pendientesOffline,
+                        sincronizando = sincronizandoOffline,
+                        aplicarPaddingEstado = esPanel,
+                        onSincronizar = viewModel::sincronizarOffline,
+                    )
+                }
+                NavHost(
+                    navController = navController,
+                    startDestination = AppDestination.PANEL.route,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
                 composable(AppDestination.PANEL.route) {
                     PanelScreen(
                         data = data,
@@ -393,7 +422,60 @@ fun MainScaffold(
                 composable(AppDestination.MANTENIMIENTOS_TECNICOS.route) {
                     MantenimientosTecnicosScreen(data = data, sesion = sesion, viewModel = viewModel)
                 }
+                }
             }
+        }
+    }
+}
+
+/** Banner discreto de cabecera con los registros del conserje pendientes de sincronizar. */
+@Composable
+private fun BannerOffline(
+    pendientes: Int,
+    sincronizando: Boolean,
+    aplicarPaddingEstado: Boolean,
+    onSincronizar: () -> Unit,
+) {
+    val texto = if (pendientes == 1) {
+        "⏳ 1 registro pendiente de sincronizar"
+    } else {
+        "⏳ $pendientes registros pendientes de sincronizar"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(AcentoAmbarFondo)
+            .then(if (aplicarPaddingEstado) Modifier.statusBarsPadding() else Modifier)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = texto,
+            modifier = Modifier.weight(1f),
+            color = AcentoAmbar,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (sincronizando) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = AcentoAmbar,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Text(
+                text = "Sincronizar ahora",
+                color = AzulNoche,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onSincronizar)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         }
     }
 }

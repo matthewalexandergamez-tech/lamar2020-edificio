@@ -1,8 +1,11 @@
 package pe.condominio.app.data.backend
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.ArticuloReglamento
@@ -30,9 +33,18 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
     private val repo = CondominioRepository(context)
     private val _cargando = MutableStateFlow(false)
 
+    private val _pendientesOffline = MutableStateFlow(0)
+    private val _sincronizandoOffline = MutableStateFlow(false)
+    private val _avisosOffline = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
     override val data: StateFlow<AppData> = repo.data
     override val sesion: StateFlow<Usuario?> = repo.sesion
     override val cargando: StateFlow<Boolean> = _cargando.asStateFlow()
+    override val pendientesOffline: StateFlow<Int> = _pendientesOffline.asStateFlow()
+    override val sincronizandoOffline: StateFlow<Boolean> = _sincronizandoOffline.asStateFlow()
+    override val avisosOffline: SharedFlow<String> = _avisosOffline.asSharedFlow()
+
+    override suspend fun sincronizarOffline(): Int = 0
 
     override suspend fun iniciar() {
         // El repositorio local ya cargó datos y sesión en su constructor.
