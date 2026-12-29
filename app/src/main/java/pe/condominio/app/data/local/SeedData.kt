@@ -241,6 +241,7 @@ object SeedData {
                 registradoPor = "María Torres",
                 autorizadoPor = "María Torres",
                 registradoPorRol = "propietario",
+                codigoAcceso = "4821",
             ),
         )
 

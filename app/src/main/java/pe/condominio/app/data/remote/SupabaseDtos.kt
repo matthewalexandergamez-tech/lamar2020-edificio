@@ -96,6 +96,13 @@ data class VisitaDto(
     @SerialName("autorizado_por") val autorizadoPor: String = "",
     @SerialName("programado_para") val programadoPara: String? = null,
     @SerialName("registrado_por_rol") val registradoPorRol: String = "",
+    @SerialName("codigo_acceso") val codigoAcceso: String? = null,
+    @SerialName("foto_documento") val fotoDocumento: String? = null,
+)
+
+@Serializable
+data class CodigoPaseDto(
+    val codigo: String,
 )
 
 @Serializable
@@ -411,6 +418,7 @@ data class VisitaInsert(
     @SerialName("autorizado_por") val autorizadoPor: String = "",
     @SerialName("programado_para") val programadoPara: String? = null,
     @SerialName("registrado_por_rol") val registradoPorRol: String = "",
+    @SerialName("foto_documento") val fotoDocumento: String? = null,
 )
 
 @Serializable

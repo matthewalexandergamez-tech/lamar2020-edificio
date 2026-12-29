@@ -373,6 +373,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     autorizadoPor = it.autorizadoPor,
                     programadoPara = it.programadoPara?.let { p -> Fechas.aFechaHoraVisible(p) }.orEmpty(),
                     registradoPorRol = it.registradoPorRol,
+                    codigoAcceso = it.codigoAcceso.orEmpty(),
+                    fotoDocumento = fotoDe(it.fotoDocumento, it.fecha),
                 )
             },
             reservas = reservas.await().map { dto ->
@@ -1044,6 +1046,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         motivo: String,
         tipo: TipoAcceso,
         autorizadoPor: String,
+        fotoDocumento: FotoIncidencia?,
     ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeRegistrarVisitas()) return false
@@ -1052,6 +1055,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         if (nombre.isBlank() || deptoLimpio.isBlank()) return false
 
         return ejecutar("registrarVisita") {
+            val pathDocumento = fotoDocumento?.let { subirFotoPara(usuario, "verificacion", it) }
             supabase.postgrest.from("visitas").insert(
                 VisitaInsert(
                     visitante = nombre,
@@ -1064,6 +1068,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     registradoPorNombre = usuario.nombre,
                     autorizadoPor = autorizadoPor.trim(),
                     registradoPorRol = usuario.rol.label,
+                    fotoDocumento = pathDocumento,
                 ),
             ) { select() }.decodeSingle<VisitaDto>()
             registrarEvento(
@@ -1084,25 +1089,26 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         tipo: TipoAcceso,
         autorizadoPor: String,
         programadoPara: String,
-    ): Boolean {
-        val usuario = _sesion.value ?: return false
-        if (!usuario.rol.puedePreRegistrarVisitas()) return false
+    ): String? {
+        val usuario = _sesion.value ?: return null
+        if (!usuario.rol.puedePreRegistrarVisitas()) return null
         val nombre = visitante.trim()
         val autoriza = autorizadoPor.trim()
-        if (nombre.isBlank() || autoriza.isBlank() || programadoPara.isBlank()) return false
+        if (nombre.isBlank() || autoriza.isBlank() || programadoPara.isBlank()) return null
         val deptoFinal = if (usuario.rol.veTodoElEdificio()) {
-            depto.trim().ifBlank { return false }
+            depto.trim().ifBlank { return null }
         } else {
-            usuario.depto ?: return false
+            usuario.depto ?: return null
         }
         val programadoIso = Fechas.parseFechaHora(programadoPara)?.toString()
-            ?: return false
+            ?: return null
 
-        return ejecutar("preRegistrarVisita") {
+        return try {
             // RPC SECURITY DEFINER: permite a propietarios/inquilinos programar visitas de su depto
-            // aunque la RLS de visitas reserve la inserción directa al staff.
-            supabase.postgrest.rpc(
-                "pre_registrar_visita",
+            // aunque la RLS de visitas reserve la inserción directa al staff. Genera el código
+            // único de 4 dígitos del pase rápido en el servidor.
+            val respuesta = supabase.postgrest.rpc(
+                "pre_registrar_visita_codigo",
                 buildJsonObject {
                     put("p_visitante", nombre)
                     put("p_depto", deptoFinal)
@@ -1111,28 +1117,38 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     put("p_autorizado_por", autoriza)
                     put("p_programado_para", programadoIso)
                 },
-            )
+            ).decodeList<CodigoPaseDto>()
+            val codigo = respuesta.firstOrNull()?.codigo?.trim().orEmpty()
+            if (codigo.isBlank()) return null
             registrarEvento(
                 "Acceso",
-                "Pre-registró ${tipo.label.lowercase()} programado: $nombre · Depto. $deptoFinal · $programadoPara (autoriza $autoriza)",
+                "Pre-registró ${tipo.label.lowercase()} programado: $nombre · Depto. $deptoFinal · " +
+                    "$programadoPara (autoriza $autoriza) · Pase rápido $codigo",
             )
             recargarSilencioso()
-            true
+            codigo
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "preRegistrarVisita falló", e)
+            null
         }
     }
 
-    /** El conserje valida el ingreso de una visita pre-registrada. */
-    override suspend fun validarIngreso(id: Long): Boolean {
+    /** El conserje valida el ingreso de una visita pre-registrada (con foto opcional del DNI). */
+    override suspend fun validarIngreso(id: Long, fotoDocumento: FotoIncidencia?): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeValidarIngreso()) return false
         val visita = _data.value.visitas.firstOrNull { it.id == id } ?: return false
         if (visita.estado != EstadoAcceso.PROGRAMADO) return false
 
         return ejecutar("validarIngreso") {
+            val pathDocumento = fotoDocumento?.let { subirFotoPara(usuario, "verificacion", it) }
             supabase.postgrest.from("visitas").update(
                 {
                     set("estado", EstadoAcceso.EN_EDIFICIO.label)
                     set("hora_ingreso", Fechas.horaActualDb())
+                    if (pathDocumento != null) set("foto_documento", pathDocumento)
                 },
             ) {
                 select()
@@ -1140,7 +1156,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             }.decodeSingle<VisitaDto>()
             registrarEvento(
                 "Acceso",
-                "Validó ingreso de ${visita.visitante} (${visita.tipo.label}) al Depto. ${visita.depto}",
+                "Validó ingreso de ${visita.visitante} (${visita.tipo.label}) al Depto. ${visita.depto}" +
+                    if (fotoDocumento != null) " · documento fotografiado" else "",
             )
             recargarSilencioso()
             true

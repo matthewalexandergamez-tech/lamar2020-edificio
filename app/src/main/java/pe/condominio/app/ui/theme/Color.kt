@@ -16,6 +16,9 @@ val AzulSuave = Color(0xFFE8EFFC)
 val AzulDemoFondo = Color(0xFFF0F4FF)
 val AzulDemoBorde = Color(0xFFB9CCFF)
 
+// WhatsApp: verde icónico para acciones de aviso y pase rápido
+val WhatsAppVerde = Color(0xFF25D366)
+
 // Hero del Panel de Control: degradado marino profundo (#0F172A → #0C4A6E → #0369A1)
 val HeroMarinoInicio = Color(0xFF0F172A)
 val HeroMarinoMedio = Color(0xFF0C4A6E)

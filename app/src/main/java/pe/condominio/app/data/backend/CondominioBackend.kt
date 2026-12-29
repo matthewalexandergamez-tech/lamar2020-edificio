@@ -67,7 +67,9 @@ interface CondominioBackend {
         motivo: String,
         tipo: TipoAcceso,
         autorizadoPor: String = "",
+        fotoDocumento: FotoIncidencia? = null,
     ): Boolean
+    /** Devuelve el código de acceso de 4 dígitos del pase rápido, o null si falló. */
     suspend fun preRegistrarVisita(
         visitante: String,
         depto: String,
@@ -75,8 +77,8 @@ interface CondominioBackend {
         tipo: TipoAcceso,
         autorizadoPor: String,
         programadoPara: String,
-    ): Boolean
-    suspend fun validarIngreso(id: Long): Boolean
+    ): String?
+    suspend fun validarIngreso(id: Long, fotoDocumento: FotoIncidencia? = null): Boolean
     suspend fun marcarSalida(id: Long): Boolean
 
     suspend fun solicitarReserva(

@@ -84,7 +84,8 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
         motivo: String,
         tipo: TipoAcceso,
         autorizadoPor: String,
-    ): Boolean = repo.registrarVisita(visitante, depto, motivo, tipo, autorizadoPor)
+        fotoDocumento: FotoIncidencia?,
+    ): Boolean = repo.registrarVisita(visitante, depto, motivo, tipo, autorizadoPor, fotoDocumento)
 
     override suspend fun preRegistrarVisita(
         visitante: String,
@@ -93,9 +94,10 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
         tipo: TipoAcceso,
         autorizadoPor: String,
         programadoPara: String,
-    ): Boolean = repo.preRegistrarVisita(visitante, depto, motivo, tipo, autorizadoPor, programadoPara)
+    ): String? = repo.preRegistrarVisita(visitante, depto, motivo, tipo, autorizadoPor, programadoPara)
 
-    override suspend fun validarIngreso(id: Long): Boolean = repo.validarIngreso(id)
+    override suspend fun validarIngreso(id: Long, fotoDocumento: FotoIncidencia?): Boolean =
+        repo.validarIngreso(id, fotoDocumento)
 
     override suspend fun marcarSalida(id: Long): Boolean = repo.marcarSalida(id)
 

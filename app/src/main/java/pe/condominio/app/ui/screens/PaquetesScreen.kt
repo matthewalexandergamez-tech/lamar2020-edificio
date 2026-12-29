@@ -45,7 +45,9 @@ import pe.condominio.app.data.model.Paquete
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.domain.contactoWhatsAppDe
 import pe.condominio.app.domain.destinatariosDe
+import pe.condominio.app.domain.mensajeAvisoPaquete
 import pe.condominio.app.domain.paquetesVisibles
 import pe.condominio.app.domain.puedeAutorizarRecojoPaquete
 import pe.condominio.app.domain.puedeConfirmarRecepcionPaquete
@@ -72,9 +74,11 @@ import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
+import pe.condominio.app.ui.components.WhatsAppButton
 import pe.condominio.app.ui.components.rememberFotoPicker
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
+import pe.condominio.app.util.WhatsApp
 
 @Composable
 fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
@@ -115,6 +119,31 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
         remitente = ""
         descripcion = ""
         foto = null
+    }
+
+    fun avisarPaqueteWhatsApp(
+        deptoPaquete: String,
+        destinatarioPaquete: String,
+        tipoPaquete: TipoPaquete,
+        condicionPaquete: CondicionPaquete,
+    ) {
+        val contacto = data.contactoWhatsAppDe(deptoPaquete, destinatarioPaquete)
+        if (contacto == null) {
+            Toast.makeText(
+                context,
+                "El Depto. $deptoPaquete no tiene WhatsApp registrado. Actualiza la ficha en Padrón.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        val mensaje = mensajeAvisoPaquete(contacto.nombre, tipoPaquete, condicionPaquete, deptoPaquete)
+        if (!WhatsApp.abrir(context, contacto.numero, mensaje)) {
+            Toast.makeText(
+                context,
+                "No se pudo abrir WhatsApp. Verifica que esté instalado.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -284,7 +313,20 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+            WhatsAppButton(
+                texto = "Avisar por WhatsApp",
+                onClick = {
+                    val tipo = tipoElegido
+                    val condicion = condicionElegida
+                    if (tipo != null && condicion != null) {
+                        avisarPaqueteWhatsApp(depto, destinatario, tipo, condicion)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = tipoElegido != null && condicionElegida != null && destinatario.isNotBlank(),
+            )
+            Spacer(Modifier.height(8.dp))
             PrimaryButton(
                 texto = "Registrar envío",
                 onClick = {
@@ -371,6 +413,9 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                         ).show()
                     }
                 },
+                onAvisarWhatsApp = {
+                    avisarPaqueteWhatsApp(paquete.depto, paquete.destinatario, paquete.tipo, paquete.condicion)
+                },
             )
         }
     }
@@ -392,6 +437,7 @@ private fun DetallePaquete(
     onEntregar: () -> Unit,
     onConfirmar: () -> Unit,
     onAutorizarRecojo: (String) -> Unit,
+    onAvisarWhatsApp: () -> Unit,
 ) {
     val estadoTexto = when {
         paquete.estado == EstadoPaquete.ENTREGADO -> "Entregado"
@@ -429,6 +475,13 @@ private fun DetallePaquete(
     if (paquete.descripcion.isNotBlank()) DetailRow("Descripción", paquete.descripcion)
     DetailRow("Recibido", paquete.fecha)
     DetailRow("Registrado por", paquete.registradoPor.ifBlank { "—" })
+
+    Spacer(Modifier.height(10.dp))
+    WhatsAppButton(
+        texto = "Avisar por WhatsApp",
+        onClick = onAvisarWhatsApp,
+        modifier = Modifier.fillMaxWidth(),
+    )
 
     DetailSeccion("Quién recoge el paquete")
     DetailRow(

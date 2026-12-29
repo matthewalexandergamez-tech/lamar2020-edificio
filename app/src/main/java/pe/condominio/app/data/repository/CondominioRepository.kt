@@ -50,7 +50,9 @@ import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
+import pe.condominio.app.domain.codigosActivos
 import pe.condominio.app.domain.formatearMonto
+import pe.condominio.app.domain.generarCodigoAcceso
 import pe.condominio.app.domain.puedeAutorizarRecojoPaquete
 import pe.condominio.app.domain.puedeConfirmarReservas
 import pe.condominio.app.domain.puedeConfirmarRecepcionPaquete
@@ -471,6 +473,7 @@ class CondominioRepository(context: Context) {
         motivo: String,
         tipo: TipoAcceso = TipoAcceso.VISITA_RESIDENTE,
         autorizadoPor: String = "",
+        fotoDocumento: FotoIncidencia? = null,
     ): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeRegistrarVisitas()) return false
@@ -489,6 +492,7 @@ class CondominioRepository(context: Context) {
             registradoPor = usuario.nombre,
             autorizadoPor = autorizadoPor.trim(),
             registradoPorRol = usuario.rol.label,
+            fotoDocumento = fotoDocumento,
         )
         actualizar { it.copy(visitas = it.visitas + visita) }
         registrarEvento("Acceso", "Ingreso de $nombre (${tipo.label}) al Depto. $deptoLimpio")
@@ -504,20 +508,21 @@ class CondominioRepository(context: Context) {
         tipo: TipoAcceso,
         autorizadoPor: String,
         programadoPara: String,
-    ): Boolean {
-        val usuario = _sesion.value ?: return false
-        if (!usuario.rol.puedePreRegistrarVisitas()) return false
-        val nombre = visitante.trim().ifBlank { return false }
+    ): String? {
+        val usuario = _sesion.value ?: return null
+        if (!usuario.rol.puedePreRegistrarVisitas()) return null
+        val nombre = visitante.trim().ifBlank { return null }
         val deptoFinal = if (usuario.rol.veTodoElEdificio()) {
-            depto.trim().ifBlank { return false }
+            depto.trim().ifBlank { return null }
         } else {
-            usuario.depto ?: return false
+            usuario.depto ?: return null
         }
-        val autoriza = autorizadoPor.trim().ifBlank { return false }
-        val programado = programadoPara.trim().ifBlank { return false }
+        val autoriza = autorizadoPor.trim().ifBlank { return null }
+        val programado = programadoPara.trim().ifBlank { return null }
         if (usuario.rol == Rol.PROPIETARIO || usuario.rol == Rol.INQUILINO) {
-            if (deptoFinal != usuario.depto) return false
+            if (deptoFinal != usuario.depto) return null
         }
+        val codigo = generarCodigoAcceso(_data.value.visitas.codigosActivos())
 
         val visita = Visita(
             id = nextId(),
@@ -532,18 +537,20 @@ class CondominioRepository(context: Context) {
             autorizadoPor = autoriza,
             programadoPara = programado,
             registradoPorRol = usuario.rol.label,
+            codigoAcceso = codigo,
         )
         actualizar { it.copy(visitas = it.visitas + visita) }
         registrarEvento(
             "Acceso",
-            "Pre-registró ${tipo.label.lowercase()} programado: $nombre · Depto. $deptoFinal · $programado (autoriza $autoriza)",
+            "Pre-registró ${tipo.label.lowercase()} programado: $nombre · Depto. $deptoFinal · $programado " +
+                "(autoriza $autoriza) · Pase rápido $codigo",
         )
         persistir()
-        return true
+        return codigo
     }
 
-    /** El conserje valida el ingreso de una visita pre-registrada. */
-    fun validarIngreso(id: Long): Boolean {
+    /** El conserje valida el ingreso de una visita pre-registrada (con foto opcional del DNI). */
+    fun validarIngreso(id: Long, fotoDocumento: FotoIncidencia? = null): Boolean {
         val usuario = _sesion.value ?: return false
         if (!usuario.rol.puedeValidarIngreso()) return false
         val visita = _data.value.visitas.firstOrNull { it.id == id } ?: return false
@@ -555,13 +562,15 @@ class CondominioRepository(context: Context) {
                     if (it.id == id) it.copy(
                         estado = EstadoAcceso.EN_EDIFICIO,
                         horaIngreso = Fechas.horaActual(),
+                        fotoDocumento = fotoDocumento ?: it.fotoDocumento,
                     ) else it
                 },
             )
         }
         registrarEvento(
             "Acceso",
-            "Validó ingreso de ${visita.visitante} (${visita.tipo.label}) al Depto. ${visita.depto}",
+            "Validó ingreso de ${visita.visitante} (${visita.tipo.label}) al Depto. ${visita.depto}" +
+                if (fotoDocumento != null) " · documento fotografiado" else "",
         )
         persistir()
         return true

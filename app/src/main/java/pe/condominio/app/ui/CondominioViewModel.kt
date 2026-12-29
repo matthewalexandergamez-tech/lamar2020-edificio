@@ -362,9 +362,10 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         motivo: String,
         tipo: TipoAcceso,
         autorizadoPor: String,
+        fotoDocumento: FotoIncidencia? = null,
         onResult: (Boolean) -> Unit,
     ) = ejecutarBooleano("registrarVisita", onResult) {
-        backend.registrarVisita(visitante, depto, motivo, tipo, autorizadoPor)
+        backend.registrarVisita(visitante, depto, motivo, tipo, autorizadoPor, fotoDocumento)
     }
 
     fun preRegistrarVisita(
@@ -374,13 +375,28 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         tipo: TipoAcceso,
         autorizadoPor: String,
         programadoPara: String,
-        onResult: (Boolean) -> Unit,
-    ) = ejecutarBooleano("preRegistrarVisita", onResult) {
-        backend.preRegistrarVisita(visitante, depto, motivo, tipo, autorizadoPor, programadoPara)
+        onResult: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val codigo = try {
+                withContext(Dispatchers.IO) {
+                    backend.preRegistrarVisita(visitante, depto, motivo, tipo, autorizadoPor, programadoPara)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "preRegistrarVisita falló", e)
+                null
+            }
+            onResult(codigo)
+        }
     }
 
-    fun validarIngreso(id: Long, onResult: (Boolean) -> Unit) =
-        ejecutarBooleano("validarIngreso", onResult) { backend.validarIngreso(id) }
+    fun validarIngreso(
+        id: Long,
+        fotoDocumento: FotoIncidencia? = null,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("validarIngreso", onResult) { backend.validarIngreso(id, fotoDocumento) }
 
     fun marcarSalida(id: Long, onResult: (Boolean) -> Unit) =
         ejecutarBooleano("marcarSalida", onResult) { backend.marcarSalida(id) }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.HowToReg
@@ -28,14 +29,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.EstadoAcceso
-import pe.condominio.app.data.model.Rol
+import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.data.model.Visita
+import pe.condominio.app.domain.contactoWhatsAppDe
 import pe.condominio.app.domain.destinatariosDe
+import pe.condominio.app.domain.mensajeAvisoVisita
+import pe.condominio.app.domain.mensajePaseRapido
 import pe.condominio.app.domain.puedePreRegistrarVisitas
 import pe.condominio.app.domain.puedeRegistrarVisitas
 import pe.condominio.app.domain.puedeValidarIngreso
@@ -49,16 +55,35 @@ import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
 import pe.condominio.app.ui.components.DetailPagerSheet
 import pe.condominio.app.ui.components.DetailRow
+import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.DetailTitulo
 import pe.condominio.app.ui.components.EmptyState
+import pe.condominio.app.ui.components.FotoPickerButtons
+import pe.condominio.app.ui.components.FotoThumb
+import pe.condominio.app.ui.components.FotosConQuitar
+import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
+import pe.condominio.app.ui.components.WhatsAppButton
+import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.Primario
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
+import pe.condominio.app.util.WhatsApp
+
+/** Datos del pase rápido recién generado para compartir con el invitado. */
+private data class PaseCreado(
+    val codigo: String,
+    val visitante: String,
+    val depto: String,
+    val tipo: TipoAcceso,
+    val programadoPara: String,
+    val autorizadoPor: String,
+)
 
 @Composable
 fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) {
@@ -86,6 +111,10 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
 
     var mostrarFormulario by rememberSaveable { mutableStateOf(false) }
     var detalleId by remember { mutableStateOf<Long?>(null) }
+    var verificandoId by remember { mutableStateOf<Long?>(null) }
+    var paseCreado by remember { mutableStateOf<PaseCreado?>(null) }
+    var codigoBusqueda by rememberSaveable { mutableStateOf("") }
+    var lightbox by remember { mutableStateOf<String?>(null) }
 
     var visitante by rememberSaveable { mutableStateOf("") }
     var depto by rememberSaveable {
@@ -96,6 +125,9 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
     var autorizadoPor by rememberSaveable { mutableStateOf("") }
     var esProgramado by rememberSaveable { mutableStateOf(false) }
     var programadoPara by rememberSaveable { mutableStateOf("${Fechas.hoy()} 18:00") }
+    var fotoDocumento by remember { mutableStateOf<FotoIncidencia?>(null) }
+
+    val pickerDocumento = rememberFotoPicker(viewModel) { nueva -> fotoDocumento = nueva }
 
     val tipoElegido = TipoAcceso.entries.firstOrNull { it.label == tipoLabel } ?: TipoAcceso.VISITA_RESIDENTE
     val deptoDelFormulario = if (veTodo) depto else sesion.depto.orEmpty()
@@ -115,6 +147,7 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
             else -> candidatos.firstOrNull().orEmpty()
         }
         esProgramado = programarObligatorio
+        fotoDocumento = null
         mostrarFormulario = true
     }
 
@@ -124,6 +157,62 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
         autorizadoPor = ""
         esProgramado = false
         programadoPara = "${Fechas.hoy()} 18:00"
+        fotoDocumento = null
+    }
+
+    fun avisarVisitaWhatsApp(
+        deptoVisita: String,
+        visitanteVisita: String,
+        autorizado: String,
+    ) {
+        val contacto = data.contactoWhatsAppDe(deptoVisita, autorizado)
+        if (contacto == null) {
+            Toast.makeText(
+                context,
+                "El Depto. $deptoVisita no tiene WhatsApp registrado. Actualiza la ficha en Padrón.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        val mensaje = mensajeAvisoVisita(contacto.nombre, visitanteVisita, deptoVisita)
+        if (!WhatsApp.abrir(context, contacto.numero, mensaje)) {
+            Toast.makeText(
+                context,
+                "No se pudo abrir WhatsApp. Verifica que esté instalado.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    fun compartirPase(mensaje: String) {
+        if (!WhatsApp.compartir(context, mensaje)) {
+            Toast.makeText(
+                context,
+                "No se pudo abrir WhatsApp. Verifica que esté instalado.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    fun abrirVerificacionPorCodigo(codigo: String) {
+        val visita = todas.firstOrNull {
+            it.estado == EstadoAcceso.PROGRAMADO && it.codigoAcceso == codigo
+        }
+        if (visita != null) {
+            verificandoId = visita.id
+            codigoBusqueda = ""
+        } else {
+            val usada = todas.firstOrNull { it.codigoAcceso == codigo }
+            Toast.makeText(
+                context,
+                if (usada != null) {
+                    "El código ya fue utilizado o la visita ya no está programada."
+                } else {
+                    "No se encontró una visita programada con el código $codigo."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -180,6 +269,22 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                             )
                         }
                     }
+                }
+            }
+
+            if (puedeValidar) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    AppTextField(
+                        value = codigoBusqueda,
+                        onValueChange = { texto ->
+                            val limpio = texto.filter { it.isDigit() }.take(4)
+                            codigoBusqueda = limpio
+                            if (limpio.length == 4) abrirVerificacionPorCodigo(limpio)
+                        },
+                        label = "Validar código (4 dígitos)",
+                        placeholder = "Código del pase rápido del invitado",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
                 }
             }
 
@@ -344,8 +449,35 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                     label = "Programado para (AAAA-MM-DD HH:MM) *",
                     placeholder = "${Fechas.hoy()} 18:00",
                 )
+            } else {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Foto del documento/DNI (opcional)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                )
+                Spacer(Modifier.height(6.dp))
+                FotoPickerButtons(pickerDocumento)
+                fotoDocumento?.let { foto ->
+                    Spacer(Modifier.height(8.dp))
+                    FotosConQuitar(
+                        fotos = listOf(foto),
+                        onQuitar = { fotoDocumento = null },
+                        onAbrir = { archivo -> lightbox = archivo },
+                    )
+                }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+            WhatsAppButton(
+                texto = "Avisar por WhatsApp",
+                onClick = {
+                    val deptoFinal = if (veTodo) depto.trim() else sesion.depto.orEmpty()
+                    avisarVisitaWhatsApp(deptoFinal, visitante, autorizadoPor)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = visitante.isNotBlank() && deptoDelFormulario.isNotBlank(),
+            )
+            Spacer(Modifier.height(8.dp))
             PrimaryButton(
                 texto = if (esSoloProgramado) "Pre-registrar visita" else "Registrar ingreso",
                 onClick = {
@@ -353,11 +485,19 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                     if (esSoloProgramado) {
                         viewModel.preRegistrarVisita(
                             visitante, deptoFinal, motivo, tipoElegido, autorizadoPor, programadoPara.trim(),
-                        ) { ok ->
-                            if (ok) {
+                        ) { codigo ->
+                            if (codigo != null) {
+                                val pase = PaseCreado(
+                                    codigo = codigo,
+                                    visitante = visitante.trim(),
+                                    depto = deptoFinal,
+                                    tipo = tipoElegido,
+                                    programadoPara = programadoPara.trim(),
+                                    autorizadoPor = autorizadoPor.trim(),
+                                )
                                 limpiarFormulario()
                                 mostrarFormulario = false
-                                Toast.makeText(context, "Visita programada (Esperado)", Toast.LENGTH_SHORT).show()
+                                paseCreado = pase
                             } else {
                                 Toast.makeText(
                                     context,
@@ -367,7 +507,9 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                             }
                         }
                     } else {
-                        viewModel.registrarVisita(visitante, deptoFinal, motivo, tipoElegido, autorizadoPor) { ok ->
+                        viewModel.registrarVisita(
+                            visitante, deptoFinal, motivo, tipoElegido, autorizadoPor, fotoDocumento,
+                        ) { ok ->
                             if (ok) {
                                 limpiarFormulario()
                                 mostrarFormulario = false
@@ -385,7 +527,61 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                 modifier = Modifier.fillMaxWidth(),
                 enabled = visitante.isNotBlank() && autorizadoPor.isNotBlank() &&
                     (esSoloProgramado || puedeRegistrar) &&
-                    (!esSoloProgramado || programadoPara.isNotBlank()),
+                    (!esSoloProgramado || programadoPara.isNotBlank()) &&
+                    (esSoloProgramado || !pickerDocumento.procesando),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    paseCreado?.let { pase ->
+        val mensaje = mensajePaseRapido(
+            visitante = pase.visitante,
+            depto = pase.depto,
+            tipo = pase.tipo.label,
+            programadoPara = pase.programadoPara,
+            autorizadoPor = pase.autorizadoPor,
+            codigo = pase.codigo,
+        )
+        AdminFormSheet(
+            titulo = "Pase rápido generado",
+            onDismiss = { paseCreado = null },
+        ) {
+            Text(
+                text = "Código de acceso",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+            )
+            Text(
+                text = pase.codigo,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = Primario,
+            )
+            Spacer(Modifier.height(8.dp))
+            DetailRow("Visitante", pase.visitante)
+            DetailRow("Departamento", pase.depto)
+            DetailRow("Tipo", pase.tipo.label)
+            DetailRow("Programado", pase.programadoPara)
+            DetailRow("Autoriza", pase.autorizadoPor.ifBlank { "—" })
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Compártelo con tu invitado. En portería presentará este código y su documento; " +
+                    "el conserje verificará los datos y confirmará el ingreso manualmente.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+            )
+            Spacer(Modifier.height(12.dp))
+            WhatsAppButton(
+                texto = "Compartir pase por WhatsApp",
+                onClick = { compartirPase(mensaje) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(
+                texto = "Listo",
+                onClick = { paseCreado = null },
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
         }
@@ -405,13 +601,8 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                 puedeValidar = puedeValidar,
                 puedeSalida = puedeRegistrar,
                 onValidar = {
-                    viewModel.validarIngreso(visita.id) { ok ->
-                        Toast.makeText(
-                            context,
-                            if (ok) "Ingreso validado" else "No se pudo validar el ingreso",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+                    detalleId = null
+                    verificandoId = visita.id
                 },
                 onSalida = {
                     viewModel.marcarSalida(visita.id) { ok ->
@@ -422,8 +613,29 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                         ).show()
                     }
                 },
+                onAvisarWhatsApp = {
+                    avisarVisitaWhatsApp(visita.depto, visita.visitante, visita.autorizadoPor)
+                },
+                onCompartirPase = {
+                    compartirPase(mensajePaseRapido(visita))
+                },
+                onLightbox = { archivo -> lightbox = archivo },
             )
         }
+    }
+
+    val visitaVerificar = verificandoId?.let { id -> todas.firstOrNull { it.id == id } }
+    if (visitaVerificar != null) {
+        VerificacionPorteriaSheet(
+            visita = visitaVerificar,
+            viewModel = viewModel,
+            onDismiss = { verificandoId = null },
+            onConfirmado = { verificandoId = null },
+        )
+    }
+
+    lightbox?.let { archivo ->
+        LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
     }
 }
 
@@ -434,6 +646,9 @@ private fun DetalleVisita(
     puedeSalida: Boolean,
     onValidar: () -> Unit,
     onSalida: () -> Unit,
+    onAvisarWhatsApp: () -> Unit,
+    onCompartirPase: () -> Unit,
+    onLightbox: (String) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -461,6 +676,49 @@ private fun DetalleVisita(
             visita.registradoPorRol.takeIf { it.isNotBlank() },
         ).joinToString(" · ").ifBlank { "—" },
     )
+
+    Spacer(Modifier.height(10.dp))
+    WhatsAppButton(
+        texto = "Avisar por WhatsApp",
+        onClick = onAvisarWhatsApp,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (visita.codigoAcceso.isNotBlank()) {
+        DetailSeccion("Pase rápido")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Código de acceso",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = visita.codigoAcceso,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = Primario,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        WhatsAppButton(
+            texto = "Compartir pase por WhatsApp",
+            onClick = onCompartirPase,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    visita.fotoDocumento?.let { foto ->
+        DetailSeccion("Documento verificado en portería")
+        FotoThumb(
+            archivo = foto.archivo,
+            tamano = 120.dp,
+            onClick = { onLightbox(foto.archivo) },
+        )
+    }
 
     if (visita.estado == EstadoAcceso.PROGRAMADO) {
         Spacer(Modifier.height(12.dp))
@@ -494,5 +752,134 @@ private fun DetalleVisita(
             onClick = onSalida,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+/** Vista de portería: cotejo de datos prellenados, foto opcional del DNI y confirmación manual. */
+@Composable
+private fun VerificacionPorteriaSheet(
+    visita: Visita,
+    viewModel: CondominioViewModel,
+    onDismiss: () -> Unit,
+    onConfirmado: () -> Unit,
+) {
+    val context = LocalContext.current
+    var fotoDocumento by remember(visita.id) { mutableStateOf<FotoIncidencia?>(null) }
+    var lightbox by remember { mutableStateOf<String?>(null) }
+    val picker = rememberFotoPicker(viewModel) { nueva -> fotoDocumento = nueva }
+    val programada = visita.estado == EstadoAcceso.PROGRAMADO
+
+    AdminFormSheet(
+        titulo = "Verificación en Portería",
+        onDismiss = onDismiss,
+    ) {
+        Text(
+            text = "Datos prellenados por el residente. Coteja el documento físico del visitante antes de confirmar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextoSecundario,
+        )
+        Spacer(Modifier.height(10.dp))
+        if (visita.codigoAcceso.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Código de pase",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = visita.codigoAcceso,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Primario,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        DetailRow("Visitante", visita.visitante)
+        DetailRow("Departamento", visita.depto)
+        DetailRow("Tipo", visita.tipo.label)
+        if (visita.motivo.isNotBlank()) DetailRow("Motivo", visita.motivo)
+        DetailRow("Autorizado por", visita.autorizadoPor.ifBlank { "—" })
+        DetailRow("Programado para", visita.programadoPara.ifBlank { visita.fecha })
+        DetailRow(
+            "Registrado por",
+            listOfNotNull(
+                visita.registradoPor.takeIf { it.isNotBlank() },
+                visita.registradoPorRol.takeIf { it.isNotBlank() },
+            ).joinToString(" · ").ifBlank { "—" },
+        )
+
+        visita.fotoDocumento?.let { foto ->
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Documento adjuntado previamente",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+            )
+            Spacer(Modifier.height(6.dp))
+            FotoThumb(
+                archivo = foto.archivo,
+                tamano = 110.dp,
+                onClick = { lightbox = foto.archivo },
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "Foto del documento/DNI (opcional)",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextoSecundario,
+        )
+        Spacer(Modifier.height(6.dp))
+        FotoPickerButtons(picker)
+        fotoDocumento?.let { foto ->
+            Spacer(Modifier.height(8.dp))
+            FotosConQuitar(
+                fotos = listOf(foto),
+                onQuitar = { fotoDocumento = null },
+                onAbrir = { archivo -> lightbox = archivo },
+            )
+        }
+
+        if (!programada) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Esta visita ya no está en estado Programado; no es posible confirmar el ingreso.",
+                style = MaterialTheme.typography.bodySmall,
+                color = pe.condominio.app.ui.theme.Error,
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        PrimaryButton(
+            texto = "Confirmar ingreso",
+            onClick = {
+                viewModel.validarIngreso(visita.id, fotoDocumento) { ok ->
+                    if (ok) {
+                        Toast.makeText(context, "Ingreso confirmado", Toast.LENGTH_SHORT).show()
+                        onConfirmado()
+                    } else {
+                        Toast.makeText(context, "No se pudo confirmar el ingreso", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = programada && !picker.procesando,
+        )
+        Spacer(Modifier.height(8.dp))
+        SmallSecondaryButton(
+            texto = "Cancelar",
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+
+    lightbox?.let { archivo ->
+        LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
     }
 }

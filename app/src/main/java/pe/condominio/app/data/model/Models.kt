@@ -364,6 +364,10 @@ data class Visita(
     /** Fecha/hora esperada cuando la visita fue pre-registrada por un residente. */
     val programadoPara: String = "",
     val registradoPorRol: String = "",
+    /** Código único de 4 dígitos generado al pre-registrar un pase rápido. */
+    val codigoAcceso: String = "",
+    /** Foto opcional del documento/DNI cotejado en portería. */
+    val fotoDocumento: FotoIncidencia? = null,
 )
 
 @Serializable
