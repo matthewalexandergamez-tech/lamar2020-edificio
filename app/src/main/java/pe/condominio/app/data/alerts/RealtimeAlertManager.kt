@@ -31,6 +31,7 @@ import pe.condominio.app.data.remote.CompraDto
 import pe.condominio.app.data.remote.PaqueteDto
 import pe.condominio.app.data.remote.ReporteDanoDto
 import pe.condominio.app.data.remote.ReservaDto
+import pe.condominio.app.data.remote.SolicitudReposicionDto
 import pe.condominio.app.data.remote.SolicitudServicioDto
 import pe.condominio.app.data.remote.SupabaseClientProvider
 import pe.condominio.app.data.remote.VisitaDto
@@ -253,6 +254,15 @@ class RealtimeAlertManager(
                     }.decodeList<SolicitudServicioDto>()
                 }
                 procesar(solicitudes.mapNotNull { ReglasAlertasRealtime.solicitudServicioConserje(it) })
+
+                val reposicion = cargarSeguro {
+                    supabase.postgrest.from("solicitudes_reposicion").select {
+                        filter { gte("actualizado", desde) }
+                        order("actualizado", Order.ASCENDING)
+                        limit(REGISTROS_MAX)
+                    }.decodeList<SolicitudReposicionDto>()
+                }
+                procesar(reposicion.mapNotNull { ReglasAlertasRealtime.solicitudReposicionConserje(it) })
             }
 
             Rol.ADMIN -> {
@@ -273,6 +283,15 @@ class RealtimeAlertManager(
                     }.decodeList<CompraDto>()
                 }
                 procesar(compras.mapNotNull { ReglasAlertasRealtime.compraAdmin(it) })
+
+                val reposicion = cargarSeguro {
+                    supabase.postgrest.from("solicitudes_reposicion").select {
+                        filter { gte("fecha", desde) }
+                        order("fecha", Order.ASCENDING)
+                        limit(REGISTROS_MAX)
+                    }.decodeList<SolicitudReposicionDto>()
+                }
+                procesar(reposicion.mapNotNull { ReglasAlertasRealtime.solicitudReposicionAdmin(it) })
             }
         }
 
@@ -304,8 +323,8 @@ class RealtimeAlertManager(
 
     private fun tablasPorRol(rol: Rol): List<String> = when (rol) {
         Rol.PROPIETARIO, Rol.INQUILINO -> listOf("paquetes", "reservas")
-        Rol.CONSERJE -> listOf("visitas", "solicitudes_servicio")
-        Rol.ADMIN -> listOf("reporte_danos_reparaciones", "compras")
+        Rol.CONSERJE -> listOf("visitas", "solicitudes_servicio", "solicitudes_reposicion")
+        Rol.ADMIN -> listOf("reporte_danos_reparaciones", "compras", "solicitudes_reposicion")
     }
 
     companion object {

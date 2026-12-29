@@ -17,6 +17,7 @@ import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoReserva
 import pe.condominio.app.data.model.EstadoSolicitud
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
@@ -26,6 +27,7 @@ import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.data.model.VinculoInventarioCompra
 import pe.condominio.app.data.repository.CondominioRepository
 
 /** Envoltorio del prototipo local existente para que encaje en la fachada suspend. */
@@ -209,7 +211,18 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
 
     override suspend fun eliminarInventario(id: Long): Boolean = repo.eliminarInventario(id)
 
-    override suspend fun registrarCompra(compra: Compra): Boolean = repo.registrarCompra(compra)
+    override suspend fun crearSolicitudReposicion(item: InventarioItem, cantidadSolicitada: Int): Boolean =
+        repo.crearSolicitudReposicion(item, cantidadSolicitada)
+
+    override suspend fun actualizarEstadoSolicitudReposicion(
+        id: Long,
+        estado: EstadoSolicitudReposicion,
+    ): Boolean = repo.actualizarEstadoSolicitudReposicion(id, estado)
+
+    override suspend fun registrarCompra(
+        compra: Compra,
+        vinculoInventario: VinculoInventarioCompra,
+    ): Boolean = repo.registrarCompra(compra, vinculoInventario)
 
     override suspend fun actualizarPagoCompra(
         id: Long,

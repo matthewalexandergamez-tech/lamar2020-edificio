@@ -10,6 +10,7 @@ import pe.condominio.app.data.remote.CompraDto
 import pe.condominio.app.data.remote.PaqueteDto
 import pe.condominio.app.data.remote.ReporteDanoDto
 import pe.condominio.app.data.remote.ReservaDto
+import pe.condominio.app.data.remote.SolicitudReposicionDto
 import pe.condominio.app.data.remote.SolicitudServicioDto
 import pe.condominio.app.data.remote.VisitaDto
 
@@ -194,5 +195,46 @@ class AlertasRealtimeTest {
 
         assertNull(ReglasAlertasRealtime.compraAdmin(compra.copy(tipo = "Compra directa")))
         assertNull(ReglasAlertasRealtime.compraAdmin(compra.copy(estado = "Pagado")))
+    }
+
+    @Test
+    fun `admin recibe aviso de solicitud de reposicion y conserje de su estado`() {
+        val solicitud = SolicitudReposicionDto(
+            id = 12,
+            itemId = 3,
+            nombreProducto = "Foco LED 9 W",
+            categoria = "Piezas y repuestos",
+            cantidadSolicitada = 4,
+            fecha = "2026-12-28T15:00:00Z",
+            estado = "Pendiente",
+            solicitadoPorNombre = "Carlos Conserje",
+            actualizado = "2026-12-28T15:00:00Z",
+        )
+        val alertaAdmin = ReglasAlertasRealtime.solicitudReposicionAdmin(solicitud)
+        assertNotNull(alertaAdmin)
+        assertEquals("Solicitud de reposición de inventario", alertaAdmin!!.titulo)
+        assertTrue(alertaAdmin.texto.contains("Foco LED 9 W"))
+        assertTrue(alertaAdmin.texto.contains("4 und."))
+        assertTrue(alertaAdmin.texto.contains("Piezas y repuestos"))
+        assertTrue(alertaAdmin.texto.contains("Carlos Conserje"))
+        assertEquals("reposicion-12", alertaAdmin.clave)
+        assertEquals("2026-12-28T15:00:00Z", alertaAdmin.ts)
+
+        assertNull(ReglasAlertasRealtime.solicitudReposicionAdmin(solicitud.copy(estado = "Comprado")))
+        assertNull(ReglasAlertasRealtime.solicitudReposicionAdmin(solicitud.copy(estado = "Entregado")))
+
+        val comprada = ReglasAlertasRealtime.solicitudReposicionConserje(solicitud.copy(estado = "Comprado"))
+        assertNotNull(comprada)
+        assertEquals("Reposición: Comprado", comprada!!.titulo)
+        assertTrue(comprada.texto.contains("fue marcado como comprado"))
+        assertEquals("reposicion-12-Comprado", comprada.clave)
+
+        val entregada = ReglasAlertasRealtime.solicitudReposicionConserje(solicitud.copy(estado = "Entregado"))
+        assertNotNull(entregada)
+        assertEquals("Reposición: Entregado", entregada!!.titulo)
+        assertTrue(entregada.texto.contains("fue marcado como entregado"))
+        assertEquals("reposicion-12-Entregado", entregada.clave)
+
+        assertNull(ReglasAlertasRealtime.solicitudReposicionConserje(solicitud))
     }
 }

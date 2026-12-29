@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Inventory2
@@ -91,6 +92,7 @@ import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoPaquete
 import pe.condominio.app.data.model.EstadoReposicion
 import pe.condominio.app.data.model.EstadoReserva
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.TipoCompra
@@ -101,11 +103,13 @@ import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.gastosVisibles
 import pe.condominio.app.domain.incidenciasVisibles
 import pe.condominio.app.domain.inquilinosVisibles
+import pe.condominio.app.domain.inventarioVisible
 import pe.condominio.app.domain.medidoresVisibles
 import pe.condominio.app.domain.monedasLavanderiaVisibles
 import pe.condominio.app.domain.paquetesVisibles
 import pe.condominio.app.domain.periodoCorte
 import pe.condominio.app.domain.reservasVisibles
+import pe.condominio.app.domain.solicitudesReposicionVisibles
 import pe.condominio.app.domain.visitasVisibles
 import pe.condominio.app.domain.vigente
 import pe.condominio.app.ui.CondominioViewModel
@@ -251,7 +255,10 @@ fun PanelScreen(
     val gastosPendientesAdmin = data.gastos.count { it.estado == EstadoGasto.PENDIENTE }
     val gastosPendientesPropios = data.gastosVisibles(sesion)
         .count { it.estado == EstadoGasto.PENDIENTE }
-    val inventarioPorPedir = data.inventario.count { it.estadoReposicion == EstadoReposicion.POR_PEDIR }
+    val inventarioPorPedir = data.inventarioVisible(sesion)
+        .count { it.estadoReposicion == EstadoReposicion.POR_PEDIR }
+    val solicitudesReposicionPendientes = data.solicitudesReposicionVisibles(sesion)
+        .count { it.estado == EstadoSolicitudReposicion.PENDIENTE }
     val checklistPendientes = data.checklistRegistros
         .filter { it.estado == EstadoChecklist.EN_CURSO }
         .sumOf { registro -> registro.items.count { !it.hecho } }
@@ -384,6 +391,18 @@ fun PanelScreen(
                 onClick = { onNavigate(AppDestination.COMPRAS) },
             ),
             VitalCardData(
+                titulo = "Reposición inventario",
+                valor = solicitudesReposicionPendientes.toString(),
+                detalle = if (solicitudesReposicionPendientes == 0) {
+                    "Sin solicitudes del conserje"
+                } else {
+                    "Solicitudes pendientes del conserje"
+                },
+                icono = Icons.Rounded.Construction,
+                acento = PastelAmbar,
+                onClick = { onNavigate(AppDestination.COMPRAS) },
+            ),
+            VitalCardData(
                 titulo = "Reservas parrilla",
                 valor = reservasPendientes.toString(),
                 detalle = "Pendientes de confirmar",
@@ -491,7 +510,11 @@ fun PanelScreen(
             AccionVital(AppDestination.RESERVAS, "Reservas", reservasPendientes),
             AccionVital(AppDestination.DANOS, "Daños y luminarias", danosPorRevisar),
             AccionVital(AppDestination.GASTOS, "Gastos y cuotas", gastosPendientesAdmin),
-            AccionVital(AppDestination.COMPRAS, "Compras y reembolsos", comprasPorPagarAdmin),
+            AccionVital(
+                AppDestination.COMPRAS,
+                "Compras y reembolsos",
+                comprasPorPagarAdmin + solicitudesReposicionPendientes,
+            ),
             AccionVital(AppDestination.MEDIDORES, "Medidores"),
             AccionVital(AppDestination.PADRON, "Padrón y residentes"),
         )

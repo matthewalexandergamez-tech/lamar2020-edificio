@@ -34,6 +34,7 @@ import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoReserva
 import pe.condominio.app.data.model.EstadoSolicitud
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
@@ -45,6 +46,7 @@ import pe.condominio.app.data.model.TipoMantenimiento
 import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.data.model.VinculoInventarioCompra
 import pe.condominio.app.data.remote.SupabaseConfig
 import pe.condominio.app.util.AlarmasLocales
 import pe.condominio.app.util.Fechas
@@ -592,10 +594,55 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
     fun eliminarInventario(id: Long, onResult: (Boolean) -> Unit = {}) =
         ejecutarBooleano("eliminarInventario", onResult) { backend.eliminarInventario(id) }
 
+    fun crearSolicitudReposicion(
+        item: InventarioItem,
+        cantidadSolicitada: Int,
+        onResult: (Boolean) -> Unit = {},
+    ) = ejecutarBooleano("crearSolicitudReposicion", onResult) {
+        backend.crearSolicitudReposicion(item, cantidadSolicitada)
+    }
+
+    fun crearSolicitudesReposicion(
+        items: List<InventarioItem>,
+        cantidadSolicitada: Int,
+        onResult: (Int) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val enviadas = try {
+                withContext(Dispatchers.IO) {
+                    var total = 0
+                    for (item in items) {
+                        if (backend.crearSolicitudReposicion(item, cantidadSolicitada)) total++
+                    }
+                    total
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "crearSolicitudesReposicion falló", e)
+                0
+            }
+            onResult(enviadas)
+        }
+    }
+
+    fun actualizarEstadoSolicitudReposicion(
+        id: Long,
+        estado: EstadoSolicitudReposicion,
+        onResult: (Boolean) -> Unit = {},
+    ) = ejecutarBooleano("actualizarEstadoSolicitudReposicion", onResult) {
+        backend.actualizarEstadoSolicitudReposicion(id, estado)
+    }
+
     /* ============ COMPRAS Y REEMBOLSOS ============ */
 
-    fun registrarCompra(compra: Compra, onResult: (Boolean) -> Unit) =
-        ejecutarBooleano("registrarCompra", onResult) { backend.registrarCompra(compra) }
+    fun registrarCompra(
+        compra: Compra,
+        vinculoInventario: VinculoInventarioCompra = VinculoInventarioCompra.Ninguno,
+        onResult: (Boolean) -> Unit,
+    ) = ejecutarBooleano("registrarCompra", onResult) {
+        backend.registrarCompra(compra, vinculoInventario)
+    }
 
     fun actualizarPagoCompra(
         id: Long,

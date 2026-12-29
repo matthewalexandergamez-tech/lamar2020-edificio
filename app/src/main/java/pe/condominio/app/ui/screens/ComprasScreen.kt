@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,15 +35,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.data.model.CategoriaInventario
 import pe.condominio.app.data.model.Compra
 import pe.condominio.app.data.model.EstadoCompra
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.FotoIncidencia
+import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.SolicitudReposicion
 import pe.condominio.app.data.model.TipoCompra
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.data.model.VinculoInventarioCompra
 import pe.condominio.app.domain.comprasVisibles
 import pe.condominio.app.domain.formatearSoles
+import pe.condominio.app.domain.inventarioVisible
 import pe.condominio.app.domain.puedeGestionarCompras
 import pe.condominio.app.domain.puedeRegistrarReembolso
+import pe.condominio.app.domain.solicitudesReposicionVisibles
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
@@ -54,6 +62,7 @@ import pe.condominio.app.ui.components.FormCard
 import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
+import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
@@ -79,19 +88,47 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
 
     val compras = data.comprasVisibles(sesion).sortedByDescending { it.id }
     val tipoNuevo = if (esAdmin) TipoCompra.COMPRA_ADMIN else TipoCompra.REEMBOLSO_CONSERJE
+    val inventarioConserje = data.inventarioVisible(sesion)
+    val solicitudesReposicion = data.solicitudesReposicionVisibles(sesion)
+        .sortedWith(
+            compareBy<SolicitudReposicion> { it.estado.ordinal }
+                .thenByDescending { it.id },
+        )
+    val modalidadesInventario = listOf(
+        "No vincular (solo gasto)",
+        "Sumar a un producto existente",
+        "Crear como producto nuevo",
+    )
 
     var concepto by rememberSaveable { mutableStateOf("") }
     var monto by rememberSaveable { mutableStateOf("") }
     var fotoProducto by remember { mutableStateOf<FotoIncidencia?>(null) }
     var fotoBoleta by remember { mutableStateOf<FotoIncidencia?>(null) }
     var lightbox by remember { mutableStateOf<String?>(null) }
+    var modalidadInventario by rememberSaveable { mutableStateOf(modalidadesInventario.first()) }
+    var itemInventarioId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var categoriaNueva by rememberSaveable { mutableStateOf(CategoriaInventario.INSUMOS_LIMPIEZA) }
+    var cantidadComprada by rememberSaveable { mutableStateOf("1") }
 
     val pickerProducto = rememberFotoPicker(viewModel) { nueva -> fotoProducto = nueva }
     val pickerBoleta = rememberFotoPicker(viewModel) { nueva -> fotoBoleta = nueva }
 
+    fun etiquetaItemInventario(item: InventarioItem): String =
+        "${item.nombre} · stock ${item.cantidad}"
+
     val montoValor = monto.trim().replace(',', '.').toDoubleOrNull()
+    val cantidadCompradaValor = cantidadComprada.trim().toIntOrNull() ?: 0
+    val itemInventarioSeleccionado = inventarioConserje.firstOrNull { it.id == itemInventarioId }
+    val requiereInventario = !esAdmin && modalidadInventario != modalidadesInventario[0]
+    val inventarioValido = when {
+        !requiereInventario -> true
+        modalidadInventario == modalidadesInventario[1] ->
+            itemInventarioSeleccionado != null && cantidadCompradaValor > 0
+        else -> cantidadCompradaValor > 0 && concepto.isNotBlank()
+    }
     val puedeGuardar = concepto.isNotBlank() && montoValor != null && montoValor > 0.0 &&
         fotoBoleta != null && (esAdmin || fotoProducto != null) &&
+        inventarioValido &&
         !pickerProducto.procesando && !pickerBoleta.procesando
 
     LazyColumn(
@@ -104,11 +141,53 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                 titulo = "Compras y reembolsos",
                 icono = Icons.Rounded.ShoppingCart,
                 subtitulo = if (esAdmin) {
-                    "Registra compras directas con boleta y paga los reembolsos del conserje."
+                    "Atiende las solicitudes de reposición del conserje y registra compras directas con boleta."
                 } else {
                     "Sube tu compra con foto del producto y boleta; administración te reembolsa."
                 },
             )
+        }
+
+        if (esAdmin) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Solicitudes de reposición",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextoPrincipal,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val pendientesReposicion = solicitudesReposicion.count {
+                        it.estado == EstadoSolicitudReposicion.PENDIENTE
+                    }
+                    if (pendientesReposicion > 0) {
+                        StatusPill("$pendientesReposicion pendientes", EstadoPill.PENDIENTE)
+                    }
+                }
+            }
+            if (solicitudesReposicion.isEmpty()) {
+                item {
+                    AppCard {
+                        EmptyState(
+                            "Sin solicitudes de reposición del conserje.",
+                            icono = Icons.Rounded.Construction,
+                        )
+                    }
+                }
+            } else {
+                items(solicitudesReposicion, key = { "solicitud-${it.id}" }) { solicitud ->
+                    SolicitudReposicionCard(
+                        solicitud = solicitud,
+                        viewModel = viewModel,
+                        onFoto = { lightbox = it },
+                    )
+                }
+            }
         }
 
         item {
@@ -173,6 +252,63 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                         }
                     }
                 }
+                if (!esAdmin) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = Borde)
+                    Spacer(Modifier.height(12.dp))
+                    SelectorField(
+                        label = "¿Ingresar al Inventario? (opcional)",
+                        selected = modalidadInventario,
+                        options = modalidadesInventario,
+                        onSelect = { modalidadInventario = it },
+                    )
+                    if (modalidadInventario == modalidadesInventario[1]) {
+                        Spacer(Modifier.height(10.dp))
+                        SelectorField(
+                            label = "Producto de mi inventario",
+                            selected = itemInventarioSeleccionado?.let { etiquetaItemInventario(it) }
+                                ?: "Selecciona un producto",
+                            options = inventarioConserje.map { etiquetaItemInventario(it) },
+                            onSelect = { elegido ->
+                                itemInventarioId = inventarioConserje
+                                    .firstOrNull { etiquetaItemInventario(it) == elegido }?.id
+                            },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        AppTextField(
+                            value = cantidadComprada,
+                            onValueChange = { valor -> cantidadComprada = valor.filter { it.isDigit() } },
+                            label = "Cantidad comprada *",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    }
+                    if (modalidadInventario == modalidadesInventario[2]) {
+                        Spacer(Modifier.height(10.dp))
+                        SelectorField(
+                            label = "Categoría del nuevo producto",
+                            selected = categoriaNueva.label,
+                            options = CategoriaInventario.entries.map { it.label },
+                            onSelect = { elegido ->
+                                categoriaNueva = CategoriaInventario.entries
+                                    .firstOrNull { it.label == elegido }
+                                    ?: CategoriaInventario.INSUMOS_LIMPIEZA
+                            },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        AppTextField(
+                            value = cantidadComprada,
+                            onValueChange = { valor -> cantidadComprada = valor.filter { it.isDigit() } },
+                            label = "Cantidad comprada *",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Se creará \"${concepto.trim().ifBlank { "producto" }}\" en tu inventario con la cantidad indicada.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextoSecundario,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 PrimaryButton(
                     texto = if (esAdmin) "Guardar compra directa" else "Enviar reembolso",
@@ -181,6 +317,36 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                         if (montoFinal == null || montoFinal <= 0.0) {
                             Toast.makeText(context, "Ingresa un monto válido", Toast.LENGTH_SHORT).show()
                             return@PrimaryButton
+                        }
+                        val vinculo = when {
+                            esAdmin || modalidadInventario == modalidadesInventario[0] ->
+                                VinculoInventarioCompra.Ninguno
+                            modalidadInventario == modalidadesInventario[1] -> {
+                                val item = itemInventarioSeleccionado
+                                if (item == null || cantidadCompradaValor <= 0) {
+                                    Toast.makeText(
+                                        context,
+                                        "Elige el producto y una cantidad válida",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    return@PrimaryButton
+                                }
+                                VinculoInventarioCompra.SumarExistente(item.id, cantidadCompradaValor)
+                            }
+                            else -> {
+                                if (cantidadCompradaValor <= 0) {
+                                    Toast.makeText(
+                                        context,
+                                        "Ingresa una cantidad válida",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    return@PrimaryButton
+                                }
+                                VinculoInventarioCompra.CrearNuevo(
+                                    categoriaNueva,
+                                    cantidadCompradaValor,
+                                )
+                            }
                         }
                         val compra = Compra(
                             id = 0L,
@@ -193,12 +359,16 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                             estado = if (esAdmin) EstadoCompra.PAGADO else EstadoCompra.POR_PAGAR,
                             registradoPor = sesion.nombre,
                         )
-                        viewModel.registrarCompra(compra) { ok ->
+                        viewModel.registrarCompra(compra, vinculo) { ok ->
                             if (ok) {
                                 concepto = ""
                                 monto = ""
                                 fotoProducto = null
                                 fotoBoleta = null
+                                modalidadInventario = modalidadesInventario.first()
+                                itemInventarioId = null
+                                categoriaNueva = CategoriaInventario.INSUMOS_LIMPIEZA
+                                cantidadComprada = "1"
                                 Toast.makeText(context, "Registro guardado", Toast.LENGTH_SHORT).show()
                             } else {
                                 Toast.makeText(context, "No se pudo guardar el registro", Toast.LENGTH_SHORT).show()
@@ -335,6 +505,104 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
 
     lightbox?.let { archivo ->
         LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
+    }
+}
+
+@Composable
+private fun SolicitudReposicionCard(
+    solicitud: SolicitudReposicion,
+    viewModel: CondominioViewModel,
+    onFoto: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    AppCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = solicitud.categoria.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = solicitud.nombreProducto,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Cantidad solicitada: ${solicitud.cantidadSolicitada}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextoPrincipal,
+                )
+                Text(
+                    text = "${solicitud.fecha} · ${solicitud.solicitadoPorNombre.ifBlank { "Conserjería" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                )
+            }
+            StatusPill(
+                texto = solicitud.estado.label,
+                tipo = if (solicitud.estado == EstadoSolicitudReposicion.ENTREGADO) {
+                    EstadoPill.OK
+                } else {
+                    EstadoPill.PENDIENTE
+                },
+            )
+        }
+        solicitud.foto?.let { foto ->
+            Spacer(Modifier.height(10.dp))
+            FotoThumb(
+                archivo = foto.archivo,
+                tamano = 90.dp,
+                onClick = { onFoto(foto.archivo) },
+            )
+        }
+        if (solicitud.estado != EstadoSolicitudReposicion.ENTREGADO) {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = Borde)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (solicitud.estado == EstadoSolicitudReposicion.PENDIENTE) {
+                    SmallPrimaryButton(
+                        texto = "Marcar comprado",
+                        onClick = {
+                            viewModel.actualizarEstadoSolicitudReposicion(
+                                solicitud.id,
+                                EstadoSolicitudReposicion.COMPRADO,
+                            ) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Solicitud marcada como comprada" else "No se pudo actualizar",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SmallSecondaryButton(
+                    texto = "Marcar entregado",
+                    onClick = {
+                        viewModel.actualizarEstadoSolicitudReposicion(
+                            solicitud.id,
+                            EstadoSolicitudReposicion.ENTREGADO,
+                        ) { ok ->
+                            Toast.makeText(
+                                context,
+                                if (ok) "Solicitud marcada como entregada" else "No se pudo actualizar",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 

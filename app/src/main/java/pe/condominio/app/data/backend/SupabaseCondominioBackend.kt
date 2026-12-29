@@ -386,6 +386,12 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val solicitudes = async { cargarSeguro("solicitudes_servicio") { supabase.postgrest.from("solicitudes_servicio").select { order("id", Order.DESCENDING) }.decodeList<SolicitudServicioDto>() } }
         val inventario = async { cargarSeguro("inventario") { supabase.postgrest.from("inventario").select { order("id", Order.DESCENDING) }.decodeList<InventarioDto>() } }
         val compras = async { cargarSeguro("compras") { supabase.postgrest.from("compras").select { order("id", Order.DESCENDING) }.decodeList<CompraDto>() } }
+        val solicitudesReposicion = async {
+            cargarSeguro("solicitudes_reposicion") {
+                supabase.postgrest.from("solicitudes_reposicion").select { order("id", Order.DESCENDING) }
+                    .decodeList<SolicitudReposicionDto>()
+            }
+        }
         val integrantes = async {
             cargarSeguro("integrantes") {
                 supabase.postgrest.from("integrantes").select { order("id", Order.ASCENDING) }
@@ -645,6 +651,23 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     registradoPor = dto.registradoPorNombre,
                     pagadoPor = dto.pagadoPorNombre,
                     fechaPago = dto.fechaPago?.let { Fechas.aFechaHoraVisible(it) },
+                )
+            },
+            solicitudesReposicion = solicitudesReposicion.await().map { dto ->
+                SolicitudReposicion(
+                    id = dto.id,
+                    itemId = dto.itemId,
+                    nombreProducto = dto.nombreProducto,
+                    categoria = CategoriaInventario.entries.firstOrNull { e -> e.label == dto.categoria }
+                        ?: CategoriaInventario.HERRAMIENTAS_EQUIPOS,
+                    fotoUrl = dto.fotoUrl,
+                    cantidadSolicitada = dto.cantidadSolicitada,
+                    fecha = Fechas.aFechaHoraVisible(dto.fecha),
+                    estado = EstadoSolicitudReposicion.entries.firstOrNull { e -> e.label == dto.estado }
+                        ?: EstadoSolicitudReposicion.PENDIENTE,
+                    solicitadoPorId = dto.solicitadoPor.orEmpty(),
+                    solicitadoPorNombre = dto.solicitadoPorNombre,
+                    foto = fotoDe(dto.fotoUrl, dto.fecha),
                 )
             },
             checklistPlantilla = plantilla.await()
@@ -2248,15 +2271,85 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         }
     }
 
+    override suspend fun crearSolicitudReposicion(item: InventarioItem, cantidadSolicitada: Int): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeSolicitarReposicion()) return false
+        if (cantidadSolicitada <= 0) return false
+        val actual = _data.value.inventario.firstOrNull { it.id == item.id } ?: return false
+        if (actual.estadoReposicion != EstadoReposicion.POR_PEDIR) return false
+        if (_data.value.solicitudesReposicionVisibles(usuario).pendienteDe(actual) != null) return false
+
+        return ejecutar("crearSolicitudReposicion") {
+            val fotoPath = actual.foto?.storagePath
+                ?: actual.foto?.let { subirFotoPara(usuario, "solicitudes", it) }
+            supabase.postgrest.from("solicitudes_reposicion").insert(
+                SolicitudReposicionInsert(
+                    itemId = actual.id,
+                    nombreProducto = actual.nombre,
+                    categoria = actual.categoria.label,
+                    fotoUrl = fotoPath,
+                    cantidadSolicitada = cantidadSolicitada,
+                    solicitadoPor = usuario.id,
+                    solicitadoPorNombre = usuario.nombre,
+                ),
+            ) { select() }.decodeSingle<SolicitudReposicionDto>()
+            registrarEvento(
+                "Inventario",
+                "Solicitó reposición: ${actual.nombre} × $cantidadSolicitada",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
+    override suspend fun actualizarEstadoSolicitudReposicion(
+        id: Long,
+        estado: EstadoSolicitudReposicion,
+    ): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeAtenderSolicitudReposicion()) return false
+        val solicitud = _data.value.solicitudesReposicion.firstOrNull { it.id == id } ?: return false
+        if (!solicitud.puedeCambiarA(estado)) return false
+
+        return ejecutar("actualizarEstadoSolicitudReposicion") {
+            supabase.postgrest.from("solicitudes_reposicion").update(
+                {
+                    set("estado", estado.label)
+                    set("actualizado", Fechas.ahoraIso())
+                },
+            ) {
+                select()
+                filter { eq("id", id) }
+            }.decodeSingle<SolicitudReposicionDto>()
+            registrarEvento(
+                "Inventario",
+                "Solicitud de reposición #$id (${solicitud.nombreProducto}) → ${estado.label}",
+            )
+            recargarSilencioso()
+            true
+        }
+    }
+
     /* ============ COMPRAS Y REEMBOLSOS ============ */
 
-    override suspend fun registrarCompra(compra: Compra): Boolean {
+    override suspend fun registrarCompra(
+        compra: Compra,
+        vinculoInventario: VinculoInventarioCompra,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         val esAdmin = usuario.rol.puedeGestionarCompras()
         val esReembolso = usuario.rol.puedeRegistrarReembolso()
         if (!esAdmin && !esReembolso) return false
         if (compra.concepto.isBlank() || compra.monto <= 0.0) return false
         if (esReembolso && !esAdmin && compra.tipo != TipoCompra.REEMBOLSO_CONSERJE) return false
+
+        val aplicaInventario = esReembolso && !esAdmin &&
+            compra.tipo == TipoCompra.REEMBOLSO_CONSERJE &&
+            vinculoInventario != VinculoInventarioCompra.Ninguno
+        if (vinculoInventario != VinculoInventarioCompra.Ninguno && !aplicaInventario) return false
+        if (aplicaInventario && !vinculoInventarioValido(vinculoInventario, _data.value.inventario)) {
+            return false
+        }
 
         return ejecutar("registrarCompra") {
             val producto = compra.fotoProducto?.let { subirFotoPara(usuario, "compras/producto", it) }
@@ -2277,6 +2370,45 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 "Compra",
                 "Registró ${compra.tipo.label}: ${compra.concepto.trim()} · S/ ${formatearMonto(compra.monto)}",
             )
+            when (val vinculo = vinculoInventario) {
+                is VinculoInventarioCompra.SumarExistente -> {
+                    val actual = _data.value.inventario.firstOrNull { it.id == vinculo.itemId }
+                    if (actual != null) {
+                        supabase.postgrest.from("inventario").update(
+                            {
+                                set("cantidad", actual.cantidad + vinculo.cantidad)
+                                set("estado_reposicion", EstadoReposicion.DISPONIBLE.label)
+                            },
+                        ) {
+                            select()
+                            filter { eq("id", actual.id) }
+                        }.decodeSingleOrNull<InventarioDto>()
+                        registrarEvento(
+                            "Inventario",
+                            "Ingreso por reembolso: ${actual.nombre} +${vinculo.cantidad}",
+                        )
+                    }
+                }
+                is VinculoInventarioCompra.CrearNuevo -> {
+                    val nombreNuevo = compra.concepto.trim()
+                    supabase.postgrest.from("inventario").insert(
+                        InventarioInsert(
+                            nombre = nombreNuevo,
+                            categoria = vinculo.categoria.label,
+                            cantidad = vinculo.cantidad,
+                            estadoFisico = EstadoFisico.BUENO.label,
+                            estadoReposicion = EstadoReposicion.DISPONIBLE.label,
+                            fotoStoragePath = producto,
+                            notas = "Ingresado desde compra de reembolso.",
+                        ),
+                    ) { select() }.decodeSingleOrNull<InventarioDto>()
+                    registrarEvento(
+                        "Inventario",
+                        "Ingreso por reembolso: $nombreNuevo +${vinculo.cantidad}",
+                    )
+                }
+                VinculoInventarioCompra.Ninguno -> Unit
+            }
             recargarSilencioso()
             true
         }

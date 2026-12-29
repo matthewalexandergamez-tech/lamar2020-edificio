@@ -253,6 +253,42 @@ enum class EstadoCompra(val label: String) {
     PAGADO("Pagado"),
 }
 
+/* ============ SOLICITUDES DE REPOSICIÓN ============ */
+
+@Serializable
+enum class EstadoSolicitudReposicion(val label: String) {
+    @SerialName("Pendiente")
+    PENDIENTE("Pendiente"),
+
+    @SerialName("Comprado")
+    COMPRADO("Comprado"),
+
+    @SerialName("Entregado")
+    ENTREGADO("Entregado"),
+}
+
+@Serializable
+data class SolicitudReposicion(
+    val id: Long,
+    val itemId: Long? = null,
+    val nombreProducto: String,
+    val categoria: CategoriaInventario,
+    val fotoUrl: String? = null,
+    val cantidadSolicitada: Int = 1,
+    val fecha: String = "",
+    val estado: EstadoSolicitudReposicion = EstadoSolicitudReposicion.PENDIENTE,
+    val solicitadoPorId: String = "",
+    val solicitadoPorNombre: String = "",
+    val foto: FotoIncidencia? = null,
+)
+
+/** Forma en que la compra de reembolso del conserje alimenta su inventario privado. */
+sealed interface VinculoInventarioCompra {
+    data object Ninguno : VinculoInventarioCompra
+    data class SumarExistente(val itemId: Long, val cantidad: Int) : VinculoInventarioCompra
+    data class CrearNuevo(val categoria: CategoriaInventario, val cantidad: Int) : VinculoInventarioCompra
+}
+
 /* ============ USUARIOS Y PADRÓN ============ */
 
 @Serializable
@@ -726,6 +762,7 @@ data class AppData(
     val solicitudesServicio: List<SolicitudServicio> = emptyList(),
     val inventario: List<InventarioItem> = emptyList(),
     val compras: List<Compra> = emptyList(),
+    val solicitudesReposicion: List<SolicitudReposicion> = emptyList(),
     val checklistPlantilla: List<String> = emptyList(),
     val checklistRegistros: List<ChecklistRegistro> = emptyList(),
     val eventos: List<Evento> = emptyList(),

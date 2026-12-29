@@ -12,6 +12,7 @@ import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoReserva
 import pe.condominio.app.data.model.EstadoSolicitud
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Inquilino
 import pe.condominio.app.data.model.InventarioItem
@@ -21,6 +22,7 @@ import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.data.model.VinculoInventarioCompra
 
 /**
  * Fachada común para el prototipo local y Supabase.
@@ -151,8 +153,13 @@ interface CondominioBackend {
 
     suspend fun guardarInventario(item: InventarioItem): Boolean
     suspend fun eliminarInventario(id: Long): Boolean
+    suspend fun crearSolicitudReposicion(item: InventarioItem, cantidadSolicitada: Int): Boolean
+    suspend fun actualizarEstadoSolicitudReposicion(id: Long, estado: EstadoSolicitudReposicion): Boolean
 
-    suspend fun registrarCompra(compra: Compra): Boolean
+    suspend fun registrarCompra(
+        compra: Compra,
+        vinculoInventario: VinculoInventarioCompra = VinculoInventarioCompra.Ninguno,
+    ): Boolean
     suspend fun actualizarPagoCompra(
         id: Long,
         voucher: String,

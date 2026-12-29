@@ -6,6 +6,7 @@ import pe.condominio.app.data.model.EstadoCompra
 import pe.condominio.app.data.model.EstadoDano
 import pe.condominio.app.data.model.EstadoPaquete
 import pe.condominio.app.data.model.EstadoSolicitud
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.Rol
 import pe.condominio.app.data.model.TipoAcceso
 import pe.condominio.app.data.model.TipoCompra
@@ -14,6 +15,7 @@ import pe.condominio.app.data.remote.CompraDto
 import pe.condominio.app.data.remote.PaqueteDto
 import pe.condominio.app.data.remote.ReporteDanoDto
 import pe.condominio.app.data.remote.ReservaDto
+import pe.condominio.app.data.remote.SolicitudReposicionDto
 import pe.condominio.app.data.remote.SolicitudServicioDto
 import pe.condominio.app.data.remote.VisitaDto
 import pe.condominio.app.util.Fechas
@@ -147,6 +149,34 @@ object ReglasAlertasRealtime {
             titulo = "Reembolso pendiente de pago",
             texto = "${dto.concepto} · S/ $monto · registrado por $quien.",
             ts = dto.fecha,
+        )
+    }
+
+    /** El conserje pide reponer un producto "Por pedir" (alerta al admin). */
+    fun solicitudReposicionAdmin(dto: SolicitudReposicionDto): AlertaRealtime? {
+        if (dto.estado != EstadoSolicitudReposicion.PENDIENTE.label) return null
+        val quien = dto.solicitadoPorNombre.ifBlank { "conserjería" }
+        return AlertaRealtime(
+            clave = "reposicion-${dto.id}",
+            titulo = "Solicitud de reposición de inventario",
+            texto = "${dto.nombreProducto} · ${dto.cantidadSolicitada} und. · ${dto.categoria} · solicitado por $quien.",
+            ts = dto.fecha.ifBlank { dto.actualizado },
+        )
+    }
+
+    /** El admin marca la solicitud como Comprada o Entregada (aviso al conserje). */
+    fun solicitudReposicionConserje(dto: SolicitudReposicionDto): AlertaRealtime? {
+        val estado = when (dto.estado) {
+            EstadoSolicitudReposicion.COMPRADO.label -> EstadoSolicitudReposicion.COMPRADO
+            EstadoSolicitudReposicion.ENTREGADO.label -> EstadoSolicitudReposicion.ENTREGADO
+            else -> return null
+        }
+        val etiqueta = estado.label.lowercase(Locale.ROOT)
+        return AlertaRealtime(
+            clave = "reposicion-${dto.id}-${estado.label}",
+            titulo = "Reposición: ${estado.label}",
+            texto = "${dto.nombreProducto} · ${dto.cantidadSolicitada} und. fue marcado como $etiqueta.",
+            ts = dto.actualizado ?: dto.fecha,
         )
     }
 

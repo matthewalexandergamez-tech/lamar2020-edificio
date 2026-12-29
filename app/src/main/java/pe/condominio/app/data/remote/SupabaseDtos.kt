@@ -306,6 +306,21 @@ data class CompraDto(
 )
 
 @Serializable
+data class SolicitudReposicionDto(
+    val id: Long,
+    @SerialName("item_id") val itemId: Long? = null,
+    @SerialName("nombre_producto") val nombreProducto: String,
+    val categoria: String = "Herramientas y equipos",
+    @SerialName("foto_url") val fotoUrl: String? = null,
+    @SerialName("cantidad_solicitada") val cantidadSolicitada: Int = 1,
+    val fecha: String = "",
+    val estado: String = "Pendiente",
+    @SerialName("solicitado_por") val solicitadoPor: String? = null,
+    @SerialName("solicitado_por_nombre") val solicitadoPorNombre: String = "",
+    val actualizado: String? = null,
+)
+
+@Serializable
 data class ChecklistPlantillaDto(
     val id: Long,
     val texto: String,
@@ -588,6 +603,18 @@ data class CompraInsert(
     val estado: String,
     @SerialName("registrado_por") val registradoPor: String,
     @SerialName("registrado_por_nombre") val registradoPorNombre: String,
+)
+
+@Serializable
+data class SolicitudReposicionInsert(
+    @SerialName("item_id") val itemId: Long? = null,
+    @SerialName("nombre_producto") val nombreProducto: String,
+    val categoria: String,
+    @SerialName("foto_url") val fotoUrl: String? = null,
+    @SerialName("cantidad_solicitada") val cantidadSolicitada: Int,
+    @SerialName("solicitado_por") val solicitadoPor: String,
+    @SerialName("solicitado_por_nombre") val solicitadoPorNombre: String,
+    val estado: String = "Pendiente",
 )
 
 @Serializable

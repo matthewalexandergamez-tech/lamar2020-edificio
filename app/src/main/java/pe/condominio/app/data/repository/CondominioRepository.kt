@@ -26,8 +26,11 @@ import pe.condominio.app.data.model.EstadoEntrega
 import pe.condominio.app.data.model.EstadoGasto
 import pe.condominio.app.data.model.EstadoIncidencia
 import pe.condominio.app.data.model.EstadoPaquete
+import pe.condominio.app.data.model.EstadoFisico
+import pe.condominio.app.data.model.EstadoReposicion
 import pe.condominio.app.data.model.EstadoReserva
 import pe.condominio.app.data.model.EstadoSolicitud
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.Evento
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.Gasto
@@ -39,6 +42,7 @@ import pe.condominio.app.data.model.MantenimientoDetalle
 import pe.condominio.app.data.model.MonedaLavanderia
 import pe.condominio.app.data.model.Paquete
 import pe.condominio.app.data.model.ReporteDano
+import pe.condominio.app.data.model.SolicitudReposicion
 import pe.condominio.app.data.model.TelefonoEmergencia
 import pe.condominio.app.data.model.Reserva
 import pe.condominio.app.data.model.Rol
@@ -49,10 +53,18 @@ import pe.condominio.app.data.model.TipoMedidor
 import pe.condominio.app.data.model.TipoPaquete
 import pe.condominio.app.data.model.Turno
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.data.model.VinculoInventarioCompra
 import pe.condominio.app.data.model.Visita
+import pe.condominio.app.domain.cerrarPendientesDe
 import pe.condominio.app.domain.codigosActivos
+import pe.condominio.app.domain.conCantidadAgregada
 import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.generarCodigoAcceso
+import pe.condominio.app.domain.pendienteDe
+import pe.condominio.app.domain.puedeAtenderSolicitudReposicion
+import pe.condominio.app.domain.puedeCambiarA
+import pe.condominio.app.domain.puedeSolicitarReposicion
+import pe.condominio.app.domain.vinculoInventarioValido
 import pe.condominio.app.domain.puedeAutorizarRecojoPaquete
 import pe.condominio.app.domain.puedeConfirmarReservas
 import pe.condominio.app.domain.puedeConfirmarRecepcionPaquete
@@ -1239,15 +1251,74 @@ class CondominioRepository(context: Context) {
         return true
     }
 
+    fun crearSolicitudReposicion(item: InventarioItem, cantidadSolicitada: Int): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeSolicitarReposicion()) return false
+        if (cantidadSolicitada <= 0) return false
+        val actual = _data.value.inventario.firstOrNull { it.id == item.id } ?: return false
+        if (actual.estadoReposicion != EstadoReposicion.POR_PEDIR) return false
+        if (_data.value.solicitudesReposicion.pendienteDe(actual) != null) return false
+
+        val solicitud = SolicitudReposicion(
+            id = nextId(),
+            itemId = actual.id,
+            nombreProducto = actual.nombre,
+            categoria = actual.categoria,
+            fotoUrl = actual.foto?.storagePath ?: actual.foto?.archivo,
+            cantidadSolicitada = cantidadSolicitada,
+            fecha = Fechas.ahora(),
+            estado = EstadoSolicitudReposicion.PENDIENTE,
+            solicitadoPorId = usuario.id,
+            solicitadoPorNombre = usuario.nombre,
+            foto = actual.foto,
+        )
+        actualizar { it.copy(solicitudesReposicion = it.solicitudesReposicion + solicitud) }
+        registrarEvento("Inventario", "Solicitó reposición: ${actual.nombre} × $cantidadSolicitada")
+        persistir()
+        return true
+    }
+
+    fun actualizarEstadoSolicitudReposicion(id: Long, estado: EstadoSolicitudReposicion): Boolean {
+        val usuario = _sesion.value ?: return false
+        if (!usuario.rol.puedeAtenderSolicitudReposicion()) return false
+        val solicitud = _data.value.solicitudesReposicion.firstOrNull { it.id == id } ?: return false
+        if (!solicitud.puedeCambiarA(estado)) return false
+
+        actualizar { datos ->
+            datos.copy(
+                solicitudesReposicion = datos.solicitudesReposicion.map {
+                    if (it.id == id) it.copy(estado = estado) else it
+                },
+            )
+        }
+        registrarEvento(
+            "Inventario",
+            "Solicitud de reposición #$id (${solicitud.nombreProducto}) → ${estado.label}",
+        )
+        persistir()
+        return true
+    }
+
     /* ============ COMPRAS Y REEMBOLSOS ============ */
 
-    fun registrarCompra(compra: Compra): Boolean {
+    fun registrarCompra(
+        compra: Compra,
+        vinculoInventario: VinculoInventarioCompra = VinculoInventarioCompra.Ninguno,
+    ): Boolean {
         val usuario = _sesion.value ?: return false
         val esAdmin = usuario.rol.puedeGestionarCompras()
         val esReembolso = usuario.rol.puedeRegistrarReembolso()
         if (!esAdmin && !esReembolso) return false
         if (compra.concepto.isBlank() || compra.monto <= 0.0) return false
         if (esReembolso && !esAdmin && compra.tipo != TipoCompra.REEMBOLSO_CONSERJE) return false
+
+        val aplicaInventario = esReembolso && !esAdmin &&
+            compra.tipo == TipoCompra.REEMBOLSO_CONSERJE &&
+            vinculoInventario != VinculoInventarioCompra.Ninguno
+        if (vinculoInventario != VinculoInventarioCompra.Ninguno && !aplicaInventario) return false
+        if (aplicaInventario && !vinculoInventarioValido(vinculoInventario, _data.value.inventario)) {
+            return false
+        }
 
         val registro = compra.copy(
             id = nextId(),
@@ -1258,11 +1329,51 @@ class CondominioRepository(context: Context) {
             pagadoPor = if (compra.tipo == TipoCompra.COMPRA_ADMIN) usuario.nombre else null,
             fechaPago = if (compra.tipo == TipoCompra.COMPRA_ADMIN) Fechas.ahora() else null,
         )
-        actualizar { it.copy(compras = it.compras + registro) }
+        var detalleInventario: String? = null
+        actualizar { datos ->
+            var inventario = datos.inventario
+            var solicitudes = datos.solicitudesReposicion
+            if (aplicaInventario) {
+                when (val vinculo = vinculoInventario) {
+                    is VinculoInventarioCompra.SumarExistente -> {
+                        val actual = inventario.firstOrNull { it.id == vinculo.itemId }
+                        if (actual != null) {
+                            inventario = inventario.map {
+                                if (it.id == actual.id) actual.conCantidadAgregada(vinculo.cantidad) else it
+                            }
+                            solicitudes = solicitudes.cerrarPendientesDe(actual.id, actual.nombre)
+                            detalleInventario = "${actual.nombre} +${vinculo.cantidad}"
+                        }
+                    }
+                    is VinculoInventarioCompra.CrearNuevo -> {
+                        val nuevo = InventarioItem(
+                            id = nextId(),
+                            nombre = registro.concepto,
+                            categoria = vinculo.categoria,
+                            cantidad = vinculo.cantidad,
+                            estadoFisico = EstadoFisico.BUENO,
+                            estadoReposicion = EstadoReposicion.DISPONIBLE,
+                            foto = registro.fotoProducto,
+                            notas = "Ingresado desde compra de reembolso.",
+                        )
+                        inventario = inventario + nuevo
+                        solicitudes = solicitudes.cerrarPendientesDe(nuevo.id, nuevo.nombre)
+                        detalleInventario = "${nuevo.nombre} +${vinculo.cantidad}"
+                    }
+                    VinculoInventarioCompra.Ninguno -> Unit
+                }
+            }
+            datos.copy(
+                compras = datos.compras + registro,
+                inventario = inventario,
+                solicitudesReposicion = solicitudes,
+            )
+        }
         registrarEvento(
             "Compra",
             "Registró ${registro.tipo.label}: ${registro.concepto} · S/ ${formatearMonto(registro.monto)}",
         )
+        detalleInventario?.let { registrarEvento("Inventario", "Ingreso por reembolso: $it") }
         persistir()
         return true
     }
@@ -1558,6 +1669,7 @@ class CondominioRepository(context: Context) {
         datos.solicitudesServicio.maxOfOrNull { it.id },
         datos.inventario.maxOfOrNull { it.id },
         datos.compras.maxOfOrNull { it.id },
+        datos.solicitudesReposicion.maxOfOrNull { it.id },
         datos.inquilinos.maxOfOrNull { it.id },
         datos.checklistRegistros.maxOfOrNull { it.id },
         datos.departamentos.flatMap { it.integrantes }.maxOfOrNull { it.id },

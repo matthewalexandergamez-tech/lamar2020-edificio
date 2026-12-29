@@ -32,14 +32,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.CategoriaInventario
 import pe.condominio.app.data.model.EstadoFisico
 import pe.condominio.app.data.model.EstadoReposicion
+import pe.condominio.app.data.model.EstadoSolicitudReposicion
 import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.InventarioItem
+import pe.condominio.app.data.model.SolicitudReposicion
 import pe.condominio.app.data.model.Usuario
+import pe.condominio.app.domain.mensajeListaReposicion
+import pe.condominio.app.domain.pendienteDe
 import pe.condominio.app.domain.puedeGestionarInventario
+import pe.condominio.app.domain.solicitudesReposicionVisibles
+import pe.condominio.app.util.WhatsApp
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AdminFab
 import pe.condominio.app.ui.components.AdminFormSheet
@@ -62,6 +69,7 @@ import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 
 @Composable
@@ -93,6 +101,10 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
     var notas by rememberSaveable { mutableStateOf("") }
     var foto by remember { mutableStateOf<FotoIncidencia?>(null) }
 
+    var solicitudObjetivo by remember { mutableStateOf<List<InventarioItem>>(emptyList()) }
+    var cantidadSolicitud by rememberSaveable { mutableStateOf("1") }
+    var mostrarDialogoSolicitud by rememberSaveable { mutableStateOf(false) }
+
     val picker = rememberFotoPicker(viewModel) { nueva -> foto = nueva }
 
     fun limpiarFormulario() {
@@ -121,6 +133,32 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
     val items = data.inventario
         .filter { !soloPorPedir || it.estadoReposicion == EstadoReposicion.POR_PEDIR }
         .sortedWith(compareBy<InventarioItem> { it.categoria.ordinal }.thenBy { it.nombre })
+    val solicitudesVisibles = data.solicitudesReposicionVisibles(sesion)
+    val porPedirItems = data.inventario.filter { it.estadoReposicion == EstadoReposicion.POR_PEDIR }
+    val pendientesPorSolicitar = porPedirItems.filter { solicitudesVisibles.pendienteDe(it) == null }
+
+    fun compartirListaPorWhatsApp() {
+        val mensaje = mensajeListaReposicion(data.inventario, sesion.nombre)
+        if (mensaje.isBlank()) {
+            Toast.makeText(context, "No hay ítems por pedir", Toast.LENGTH_SHORT).show()
+        } else if (!WhatsApp.compartir(context, mensaje)) {
+            Toast.makeText(context, "No se pudo abrir WhatsApp", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun abrirDialogoSolicitud(objetivo: List<InventarioItem>) {
+        if (objetivo.isEmpty()) {
+            Toast.makeText(
+                context,
+                "Los ítems por pedir ya tienen una solicitud pendiente",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        solicitudObjetivo = objetivo
+        cantidadSolicitud = "1"
+        mostrarDialogoSolicitud = true
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -168,6 +206,25 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                             texto = "Por pedir ($porPedir)",
                             onClick = { soloPorPedir = true },
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (soloPorPedir) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallPrimaryButton(
+                            texto = "Solicitar al Admin",
+                            onClick = { abrirDialogoSolicitud(pendientesPorSolicitar) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = pendientesPorSolicitar.isNotEmpty(),
+                        )
+                        SmallSecondaryButton(
+                            texto = "Enviar lista por WhatsApp",
+                            onClick = { compartirListaPorWhatsApp() },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = porPedirItems.isNotEmpty(),
                         )
                     }
                 }
@@ -338,7 +395,10 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
             val item = items.getOrNull(indice) ?: return@DetailPagerSheet
             DetalleInventario(
                 item = item,
+                solicitudPendiente = solicitudesVisibles.pendienteDe(item),
                 onLightbox = { lightbox = it },
+                onSolicitar = { abrirDialogoSolicitud(listOf(item)) },
+                onCompartirWhatsApp = { compartirListaPorWhatsApp() },
                 onEditar = {
                     detalleId = null
                     abrirEdicion(item)
@@ -357,6 +417,54 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         }
     }
 
+    if (mostrarDialogoSolicitud && solicitudObjetivo.isNotEmpty()) {
+        SolicitudReposicionDialog(
+            titulo = if (solicitudObjetivo.size == 1) {
+                "Solicitar reposición"
+            } else {
+                "Solicitar reposición (${solicitudObjetivo.size})"
+            },
+            descripcion = if (solicitudObjetivo.size == 1) {
+                solicitudObjetivo.first().nombre
+            } else {
+                solicitudObjetivo.joinToString(", ") { it.nombre }
+            },
+            cantidad = cantidadSolicitud,
+            onCantidadChange = { cantidadSolicitud = it },
+            onDismiss = { mostrarDialogoSolicitud = false },
+            onConfirmar = {
+                val cantidad = cantidadSolicitud.trim().toIntOrNull() ?: 0
+                if (cantidad <= 0) {
+                    Toast.makeText(context, "Ingresa una cantidad válida", Toast.LENGTH_SHORT).show()
+                } else {
+                    val objetivo = solicitudObjetivo
+                    mostrarDialogoSolicitud = false
+                    if (objetivo.size == 1) {
+                        viewModel.crearSolicitudReposicion(objetivo.first(), cantidad) { ok ->
+                            Toast.makeText(
+                                context,
+                                if (ok) "Solicitud enviada al Admin" else "No se pudo enviar la solicitud",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    } else {
+                        viewModel.crearSolicitudesReposicion(objetivo, cantidad) { enviadas ->
+                            Toast.makeText(
+                                context,
+                                if (enviadas > 0) {
+                                    "Solicitudes enviadas: $enviadas"
+                                } else {
+                                    "No se pudieron enviar las solicitudes"
+                                },
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     lightbox?.let { archivo ->
         LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
     }
@@ -365,7 +473,10 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
 @Composable
 private fun DetalleInventario(
     item: InventarioItem,
+    solicitudPendiente: SolicitudReposicion?,
     onLightbox: (String) -> Unit,
+    onSolicitar: () -> Unit,
+    onCompartirWhatsApp: () -> Unit,
     onEditar: () -> Unit,
     onEliminar: () -> Unit,
 ) {
@@ -391,7 +502,43 @@ private fun DetalleInventario(
     DetailRow("Cantidad", item.cantidad.toString())
     DetailRow("Estado físico", item.estadoFisico.label)
     DetailRow("Reposición", item.estadoReposicion.label)
+    if (solicitudPendiente != null) {
+        DetailRow(
+            "Solicitud al Admin",
+            "${solicitudPendiente.estado.label} · ${solicitudPendiente.cantidadSolicitada} und.",
+        )
+    }
     if (item.notas.isNotBlank()) DetailRow("Notas", item.notas)
+
+    if (item.estadoReposicion == EstadoReposicion.POR_PEDIR) {
+        DetailSeccion("Reposición")
+        if (solicitudPendiente != null) {
+            Text(
+                text = "Ya enviaste una solicitud al Admin para este producto.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SmallPrimaryButton(
+                texto = if (solicitudPendiente == null) "Solicitar al Admin" else "Solicitud enviada",
+                onClick = onSolicitar,
+                enabled = solicitudPendiente == null,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        SmallSecondaryButton(
+            texto = "Enviar lista por WhatsApp",
+            onClick = onCompartirWhatsApp,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
 
     DetailSeccion("Gestión")
     Row(
@@ -410,4 +557,55 @@ private fun DetalleInventario(
         )
     }
     Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun SolicitudReposicionDialog(
+    titulo: String,
+    descripcion: String,
+    cantidad: String,
+    onCantidadChange: (String) -> Unit,
+    onConfirmar: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = titulo,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextoPrincipal,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = descripcion,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+            )
+            Spacer(Modifier.height(12.dp))
+            AppTextField(
+                value = cantidad,
+                onValueChange = { valor -> onCantidadChange(valor.filter { it.isDigit() }) },
+                label = "Cantidad a solicitar *",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SmallSecondaryButton(
+                    texto = "Cancelar",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                SmallPrimaryButton(
+                    texto = "Enviar solicitud",
+                    onClick = onConfirmar,
+                    enabled = (cantidad.toIntOrNull() ?: 0) > 0,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }
