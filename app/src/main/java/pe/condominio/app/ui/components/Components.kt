@@ -1,8 +1,6 @@
 package pe.condominio.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -16,18 +14,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,19 +42,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pe.condominio.app.ui.theme.AdminFondo
 import pe.condominio.app.ui.theme.AzulSuave
 import pe.condominio.app.ui.theme.DegradadoFin
 import pe.condominio.app.ui.theme.DegradadoInicio
 import pe.condominio.app.ui.theme.AdminTexto
+import pe.condominio.app.ui.theme.AcentoAmbar
+import pe.condominio.app.ui.theme.AcentoAmbarFondo
+import pe.condominio.app.ui.theme.AcentoAzul
+import pe.condominio.app.ui.theme.AcentoAzulFondo
+import pe.condominio.app.ui.theme.AcentoVerde
+import pe.condominio.app.ui.theme.AcentoVerdeFondo
 import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.ConserjeFondo
 import pe.condominio.app.ui.theme.ConserjeTexto
@@ -62,8 +75,10 @@ import pe.condominio.app.ui.theme.ErrorFondo
 import pe.condominio.app.ui.theme.ErrorTexto
 import pe.condominio.app.ui.theme.ExitoFondo
 import pe.condominio.app.ui.theme.ExitoTexto
+import pe.condominio.app.ui.theme.FondoApp
 import pe.condominio.app.ui.theme.LuminanciaCian
 import pe.condominio.app.ui.theme.LuminanciaIndigo
+import pe.condominio.app.ui.theme.LuminanciaAmbar
 import pe.condominio.app.ui.theme.PendienteFondo
 import pe.condominio.app.ui.theme.PendienteTexto
 import pe.condominio.app.ui.theme.Primario
@@ -74,6 +89,8 @@ import pe.condominio.app.ui.theme.SistemaFondo
 import pe.condominio.app.ui.theme.SistemaTexto
 import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
+import pe.condominio.app.ui.theme.WhatsAppVerde
+import pe.condominio.app.ui.theme.WhatsAppVerde
 
 @Composable
 fun AppCard(
@@ -82,9 +99,8 @@ fun AppCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Borde.copy(alpha = 0.7f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp, pressedElevation = 4.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
@@ -121,20 +137,13 @@ fun ScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icono != null) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icono,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
+                DuotoneIconBadge(
+                    icono = icono,
+                    primaryColor = Color.White,
+                    containerColor = LuminanciaCian.copy(alpha = 0.28f),
+                    tamano = 46.dp,
+                    iconTamano = 26.dp,
+                )
                 Spacer(Modifier.width(12.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -285,6 +294,198 @@ fun RoleBadge(rolKey: String) {
         else -> SistemaFondo to SistemaTexto
     }
     PillBase(texto = clave, fondo = fondo, colorTexto = colorTexto)
+}
+
+/** Insignia tipo píldora con ícono duotono (fondo degradado 2 capas + borde luminoso). */
+@Composable
+fun DuotoneIconBadge(
+    icono: ImageVector,
+    primaryColor: Color = LuminanciaCian,
+    containerColor: Color = LuminanciaCian.copy(alpha = 0.22f),
+    tamano: Dp = 48.dp,
+    iconTamano: Dp = 24.dp,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .size(tamano)
+            .clip(shape)
+            .background(containerColor)
+            .drawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = 0.45f),
+                            primaryColor.copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width / 2f, size.height * 0.42f),
+                        radius = size.maxDimension * 0.9f,
+                    ),
+                    size = size,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icono,
+            contentDescription = null,
+            tint = primaryColor,
+            modifier = Modifier.size(iconTamano),
+        )
+    }
+}
+
+/** Avatar circular con degradado suave e iniciales del texto (o ícono si se provee). */
+@Composable
+fun AvatarIniciales(
+    texto: String = "",
+    icono: ImageVector? = null,
+    tamano: Dp = 48.dp,
+    acento: Color = Primario,
+) {
+    val iniciales = texto.trim().take(2).uppercase().ifBlank { "?" }
+    val shape = CircleShape
+    Box(
+        modifier = Modifier
+            .size(tamano)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        acento.copy(alpha = 0.22f),
+                        acento.copy(alpha = 0.05f),
+                    ),
+                ),
+            )
+            .drawWithContent {
+                drawContent()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            acento.copy(alpha = 0.35f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.35f),
+                        radius = size.maxDimension * 0.7f,
+                    ),
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icono != null) {
+            Icon(
+                imageVector = icono,
+                contentDescription = null,
+                tint = acento,
+                modifier = Modifier.size(tamano / 2f),
+            )
+        } else {
+            Text(
+                text = iniciales,
+                color = acento,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** Chip tipo pastel con etiqueta de rubro (Gas / Agua, Bodega, Restaurante, etc.). */
+@Composable
+fun ChipEtiqueta(
+    texto: String,
+    seleccionado: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val colorFondo = if (seleccionado) AcentoAmbarFondo else Color.White.copy(alpha = 0.94f)
+    val colorTexto = if (seleccionado) AcentoAmbar else TextoPrincipal
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(colorFondo)
+            .border(1.dp, AcentoAmbarFondo, shape)
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = texto,
+            color = colorTexto,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Fila de dos botones de acción rápida (WhatsApp / Llamar) al estilo resort boutique. */
+@Composable
+fun BotonAccionRapida(
+    whatsappOnClick: () -> Unit,
+    llamarOnClick: () -> Unit,
+    whatsappColor: Color = WhatsAppVerde,
+    llamarColor: Color = Primario,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().height(52.dp).clip(shape),
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        Box(
+            modifier = Modifier.weight(1f).clip(shape).background(whatsappColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Chat,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = "WhatsApp",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        .clickable(onClick = whatsappOnClick)
+
+        Box(
+            modifier = Modifier.weight(1f).clip(shape).background(llamarColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Call,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = "Llamar",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        .clickable(onClick = llamarOnClick)
+    }
 }
 
 @Composable
@@ -559,18 +760,10 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier
-                .size(54.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AzulSuave),
+            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)).background(Color.White),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icono,
-                contentDescription = null,
-                tint = Primario,
-                modifier = Modifier.size(28.dp),
-            )
+            AvatarIniciales(icono = icono, tamano = 28.dp)
         }
         Spacer(Modifier.height(10.dp))
         Text(
