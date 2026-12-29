@@ -71,8 +71,6 @@ import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.WhatsAppButton
 import pe.condominio.app.ui.components.rememberFotoPicker
-import pe.condominio.app.ui.components.AvatarIniciales
-import pe.condominio.app.ui.components.BotonAccionRapida
 import pe.condominio.app.ui.theme.LuminanciaAmbar
 import pe.condominio.app.ui.theme.Primario
 import pe.condominio.app.ui.theme.TextoSecundario
@@ -291,8 +289,28 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
             }
 
             itemsIndexed(visitas, key = { _, visita -> visita.id }) { _, visita ->
-                VisitaCard(
-                    visita = visita,
+                AdminGridCard(
+                    titulo = visita.visitante,
+                    subtitulo = "Depto. ${visita.depto} · ${visita.tipo.label}",
+                    detalle = visita.motivo.takeIf { it.isNotBlank() },
+                    fecha = when {
+                        visita.estado == EstadoAcceso.PROGRAMADO && visita.programadoPara.isNotBlank() ->
+                            "Programado: ${visita.programadoPara}"
+                        visita.horaIngreso.isNotBlank() -> "Ingreso: ${visita.horaIngreso}"
+                        else -> visita.fecha
+                    },
+                    estado = if (visita.estado == EstadoAcceso.PROGRAMADO) {
+                        "Esperado / Programado"
+                    } else {
+                        visita.estado.label
+                    },
+                    fotoArchivo = null,
+                    icono = if (visita.estado == EstadoAcceso.PROGRAMADO) {
+                        Icons.Rounded.HowToReg
+                    } else {
+                        Icons.Rounded.Badge
+                    },
+                    resaltado = visita.estado == EstadoAcceso.PROGRAMADO,
                     onClick = { detalleId = visita.id },
                 )
             }
@@ -636,16 +654,10 @@ private fun DetalleVisita(
     )
 
     Spacer(Modifier.height(10.dp))
-    BotonAccionRapida(
-        whatsappOnClick = onAvisarWhatsApp,
-        llamarOnClick = {
-            val numero = soloDigitos(visita.telefono).ifBlank { soloDigitos(visita.whatsapp) }
-            if (numero.isBlank()) {
-                Toast.makeText(context, "Sin teléfono registrado", Toast.LENGTH_SHORT).show()
-            } else {
-                abrirIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$numero")))
-            }
-        },
+    WhatsAppButton(
+        texto = "Avisar por WhatsApp",
+        onClick = onAvisarWhatsApp,
+        modifier = Modifier.fillMaxWidth(),
     )
 
     if (visita.codigoAcceso.isNotBlank()) {

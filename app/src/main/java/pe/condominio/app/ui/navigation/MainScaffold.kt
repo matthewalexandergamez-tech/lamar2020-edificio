@@ -72,10 +72,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -99,7 +97,6 @@ import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AppCard
-import pe.condominio.app.ui.components.DuotoneIconBadge
 import pe.condominio.app.ui.components.RoleBadge
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.screens.AnunciosScreen
@@ -324,7 +321,7 @@ fun MainScaffold(
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Primario,
                                 selectedTextColor = Primario,
-                                indicatorColor = AcentoAzulFondo,
+                                indicatorColor = AzulSuave,
                                 unselectedIconColor = TextoSecundario,
                                 unselectedTextColor = TextoSecundario,
                             ),
@@ -628,7 +625,6 @@ private fun DrawerContent(
                 AnimatedVisibility(visible = abierto) {
                     Column(modifier = Modifier.padding(bottom = 4.dp)) {
                         destinos.forEach { destino ->
-                            val estaSeleccionado = destino.route == rutaActual
                             NavigationDrawerItem(
                                 label = {
                                     Text(
@@ -637,7 +633,7 @@ private fun DrawerContent(
                                         fontSize = 14.sp,
                                     )
                                 },
-                                selected = estaSeleccionado,
+                                selected = destino.route == rutaActual,
                                 onClick = { onNavigate(destino) },
                                 icon = {
                                     Icon(
@@ -647,34 +643,15 @@ private fun DrawerContent(
                                     )
                                 },
                                 colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = Color.Transparent,
-                                    selectedTextColor = Primario,
-                                    selectedIconColor = Primario,
+                                    selectedContainerColor = Primario,
+                                    selectedTextColor = Color.White,
+                                    selectedIconColor = Color.White,
                                     unselectedContainerColor = Color.Transparent,
                                     unselectedTextColor = TextoMenu,
                                     unselectedIconColor = TextoMenuSuave,
                                 ),
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier
-                                    .padding(start = 6.dp, top = 1.dp, bottom = 1.dp)
-                                    .then(
-                                        if (estaSeleccionado) {
-                                            Modifier.drawBehind {
-                                                drawRoundRect(
-                                                    brush = Brush.horizontalGradient(
-                                                        listOf(
-                                                            LuminanciaCian.copy(alpha = 0.9f),
-                                                            LuminanciaIndigo.copy(alpha = 0.9f),
-                                                        ),
-                                                    ),
-                                                    size = size,
-                                                    cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.padding(start = 6.dp, top = 1.dp, bottom = 1.dp),
                             )
                         }
                     }

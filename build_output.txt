@@ -1,0 +1,128 @@
+Calculating task graph as no cached configuration is available for tasks: clean assembleRelease
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:clean
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:processReleaseNavigationResources FROM-CACHE
+> Task :app:generateReleaseBuildConfig FROM-CACHE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:javaPreCompileRelease FROM-CACHE
+> Task :app:generateReleaseResources FROM-CACHE
+> Task :app:mergeReleaseStartupProfile UP-TO-DATE
+> Task :app:compileReleaseNavigationResources FROM-CACHE
+> Task :app:extractDeepLinksRelease FROM-CACHE
+> Task :app:desugarReleaseFileDependencies FROM-CACHE
+> Task :app:mergeReleaseAssets
+> Task :app:processReleaseMainManifest FROM-CACHE
+> Task :app:compressReleaseAssets FROM-CACHE
+> Task :app:processReleaseManifest FROM-CACHE
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:mergeReleaseNativeLibs
+> Task :app:processReleaseManifestForPackage FROM-CACHE
+> Task :app:extractProguardFiles
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:packageReleaseResources FROM-CACHE
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:generateReleaseRFile FROM-CACHE
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so. Run with --info option to learn more.
+
+> Task :app:mergeReleaseArtProfile
+> Task :app:checkReleaseAarMetadata
+> Task :app:extractReleaseNativeSymbolTables FROM-CACHE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:mergeReleaseResources FROM-CACHE
+> Task :app:processReleaseResources FROM-CACHE
+> Task :app:optimizeReleaseResources FROM-CACHE
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:mergeExtDexRelease FROM-CACHE
+
+> Task :app:compileReleaseKotlin FAILED
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:122:14 Unresolved reference 'border'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:305:13 Unresolved reference 'Dp'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:306:17 Unresolved reference 'Dp'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:346:13 Unresolved reference 'Dp'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:411:14 Unresolved reference 'border'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:437:33 Unresolved reference 'Arrangement'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:446:41 Unresolved reference 'Arrangement'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:462:10 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun Modifier.clickable(interactionSource: MutableInteractionSource?, indication: Indication?, enabled: Boolean = ..., onClickLabel: String? = ..., role: Role? = ..., onClick: () -> Unit): Modifier
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:471:41 Unresolved reference 'Arrangement'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:487:10 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun Modifier.clickable(interactionSource: MutableInteractionSource?, indication: Indication?, enabled: Boolean = ..., onClickLabel: String? = ..., role: Role? = ..., onClick: () -> Unit): Modifier
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:555:18 Unresolved reference 'BorderStroke'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:629:18 Unresolved reference 'BorderStroke'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:713:22 Unresolved reference 'border'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:732:13 Unresolved reference 'DropdownMenu'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:738:21 Unresolved reference 'DropdownMenuItem'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/components/Components.kt:739:34 @Composable invocations can only happen from the context of a @Composable function
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:665:57 Cannot infer type for type parameter 'T'. Specify it explicitly.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:666:61 Unresolved reference 'LuminanciaCian'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:666:76 Cannot infer type for type parameter 'K'. Specify it explicitly.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:666:76 Cannot infer type for type parameter 'V'. Specify it explicitly.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:666:76 This declaration needs opt-in. Its usage must be marked with '@kotlin.ExperimentalStdlibApi' or '@OptIn(kotlin.ExperimentalStdlibApi::class)'
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:667:61 Unresolved reference 'LuminanciaIndigo'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:667:78 Cannot infer type for type parameter 'K'. Specify it explicitly.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:667:78 Cannot infer type for type parameter 'V'. Specify it explicitly.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/navigation/MainScaffold.kt:667:78 This declaration needs opt-in. Its usage must be marked with '@kotlin.ExperimentalStdlibApi' or '@OptIn(kotlin.ExperimentalStdlibApi::class)'
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:32:33 Unresolved reference 'FontWeight'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:33:33 Unresolved reference 'TextOverflow'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:263:46 Unresolved reference 'FontWeight'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:273:48 Unresolved reference 'TextOverflow'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:283:48 Unresolved reference 'TextOverflow'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:308:50 Unresolved reference 'FontWeight'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:319:41 Unresolved reference 'width'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:320:54 Argument type mismatch: actual type is 'Alignment.Vertical', but 'Alignment.Horizontal' was expected.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:349:25 No value passed for parameter 'llamarOnClick'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:350:127 Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:350:325 Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:351:29 Unresolved reference 'llamarOnClick'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:351:86 Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:351:276 Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:352:25 Syntax error: Expecting an element.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:353:22 Syntax error: Expecting ')'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:359:13 'fun item(key: Any? = ..., contentType: Any? = ..., content: ComposableFunction1<LazyItemScope, Unit>): Unit' cannot be called in this context with an implicit receiver. Use an explicit receiver if necessary.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:365:34 Unresolved reference 'FontWeight'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:368:13 'fun <T> LazyListScope.items(items: List<T>, noinline key: ((T) -> Any)? = ..., noinline contentType: (T) -> Any? = ..., crossinline itemContent: ComposableFunction2<LazyItemScope, T, Unit>): Unit' cannot be called in this context with an implicit receiver. Use an explicit receiver if necessary.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:369:17 Unresolved reference 'SolicitudCard'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:380:1 Modifier 'private' is not applicable to 'local function'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:421:1 Modifier 'private' is not applicable to 'local function'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:444:34 Unresolved reference 'FontWeight'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/DirectorioScreen.kt:482:2 Syntax error: Expecting '}'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/PaquetesScreen.kt:444:59 Unresolved reference 'Color'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/PaquetesScreen.kt:730:22 Unresolved reference 'horizontalScroll'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:294:17 Unresolved reference 'VisitaCard'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:642:26 Cannot access 'fun soloDigitos(texto: String): String': it is private in file.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:642:45 Unresolved reference 'telefono'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:642:65 Cannot access 'fun soloDigitos(texto: String): String': it is private in file.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:642:84 Unresolved reference 'whatsapp'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:644:32 Function invocation 'context(...)' expected.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:646:17 Cannot access 'fun abrirIntent(context: Context, intent: Intent): Boolean': it is private in file.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:646:29 Function invocation 'context(...)' expected.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:646:38 Unresolved reference 'Intent'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:646:45 Unresolved reference 'Intent'.
+e: file:///E:/opencode-project/condominio-android/app/src/main/java/pe/condominio/app/ui/screens/VisitasScreen.kt:646:65 Unresolved reference 'Uri'.
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileReleaseKotlin' (registered by plugin 'com.android.internal.application').
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 42s
+38 actionable tasks: 18 executed, 19 from cache, 1 up-to-date
+Configuration cache entry stored.
