@@ -23,6 +23,19 @@ fun kotlinString(valor: String): String =
 val supabaseUrl = configValue("SUPABASE_URL")
 val supabaseAnonKey = configValue("SUPABASE_ANON_KEY")
 
+// Firma oficial de release: se lee de local.properties (ignorado por Git)
+// o de variables de entorno. Nunca se escriben credenciales en el repo.
+val releaseStoreFile = configValue("RELEASE_STORE_FILE")
+val releaseStorePassword = configValue("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = configValue("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = configValue("RELEASE_KEY_PASSWORD")
+val releaseSigningConfigurada = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { it.isNotBlank() }
+
 android {
     namespace = "pe.condominio.app"
     compileSdk = 37
@@ -32,14 +45,34 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 1
-        versionName = "1.1.0-prototype"
+        versionName = "1.0.0"
 
         buildConfigField("String", "SUPABASE_URL", kotlinString(supabaseUrl))
         buildConfigField("String", "SUPABASE_ANON_KEY", kotlinString(supabaseAnonKey))
     }
 
+    signingConfigs {
+        create("release") {
+            if (releaseSigningConfigurada) {
+                val archivoKeystore = rootProject.file(releaseStoreFile)
+                require(archivoKeystore.exists()) {
+                    "No se encontró el keystore de release: ${archivoKeystore.absolutePath}"
+                }
+                storeFile = archivoKeystore
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            } else {
+                // Fallback seguro: sin credenciales de release en local.properties,
+                // se firma con la configuración debug para que el build local no falle.
+                initWith(getByName("debug"))
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

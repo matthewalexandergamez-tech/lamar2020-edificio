@@ -27,3 +27,5 @@ opencode.json
 *.aab
 *.ks
 *.jks
+*.keystore
+keystore.properties
