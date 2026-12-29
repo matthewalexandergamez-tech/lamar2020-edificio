@@ -24,6 +24,11 @@ val HeroMarinoInicio = Color(0xFF0F172A)
 val HeroMarinoMedio = Color(0xFF0C4A6E)
 val HeroMarinoFin = Color(0xFF0369A1)
 
+// Modern Glass & Luminance: luces de acento para resplandores, bordes y progreso
+val LuminanciaCian = Color(0xFF38BDF8)
+val LuminanciaIndigo = Color(0xFF818CF8)
+val LuminanciaAmbar = Color(0xFFF59E0B)
+
 // Menú lateral y cabeceras con degradado
 val AzulNoche = Color(0xFF0F172A)
 val AzulNocheClaro = Color(0xFF172554)

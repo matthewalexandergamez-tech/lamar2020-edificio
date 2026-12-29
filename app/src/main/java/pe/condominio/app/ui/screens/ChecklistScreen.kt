@@ -62,6 +62,7 @@ import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.EstadoPill
 import pe.condominio.app.ui.components.FormCard
+import pe.condominio.app.ui.components.GlowProgressBar
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SecondaryButton
@@ -397,14 +398,9 @@ private fun DetalleChecklist(
     DetailRow("Encargado", registro.encargado)
 
     Spacer(Modifier.height(10.dp))
-    LinearProgressIndicator(
-        progress = { porcentaje / 100f },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(12.dp)
-            .clip(RoundedCornerShape(50)),
-        color = Primario,
-        trackColor = AzulSuave,
+    GlowProgressBar(
+        progreso = porcentaje / 100f,
+        modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(4.dp))
     Text(

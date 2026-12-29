@@ -12,6 +12,13 @@ import android.net.Uri
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,6 +92,7 @@ import pe.condominio.app.ui.components.DetailRow
 import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.DetailTitulo
 import pe.condominio.app.ui.components.EmptyState
+import pe.condominio.app.ui.components.GlassFilterChip
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
@@ -525,11 +533,11 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
             ) {
                 val opciones = listOf(RUBRO_TODOS to "TODOS") + Catalogos.rubrosComerciales
                 opciones.forEach { (codigo, etiqueta) ->
-                    if (filtro == codigo) {
-                        SmallPrimaryButton(texto = etiqueta, onClick = {})
-                    } else {
-                        SmallSecondaryButton(texto = etiqueta, onClick = { filtro = codigo })
-                    }
+                    GlassFilterChip(
+                        texto = etiqueta,
+                        seleccionado = filtro == codigo,
+                        onClick = { filtro = codigo },
+                    )
                 }
             }
         }
@@ -540,12 +548,31 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "${filtrados.size} local(es) · ${etiquetaRubro(filtro)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextoSecundario,
+                AnimatedContent(
+                    targetState = filtro,
+                    transitionSpec = {
+                        (
+                            fadeIn(animationSpec = tween(220)) +
+                                scaleIn(initialScale = 0.96f, animationSpec = tween(220))
+                            ) togetherWith (
+                            fadeOut(animationSpec = tween(140)) +
+                                scaleOut(targetScale = 1.02f, animationSpec = tween(140))
+                            )
+                    },
+                    label = "planoFiltroResumen",
                     modifier = Modifier.weight(1f),
-                )
+                ) { codigoFiltro ->
+                    val cantidad = if (codigoFiltro == RUBRO_TODOS) {
+                        todos.size
+                    } else {
+                        todos.count { it.rubro == codigoFiltro }
+                    }
+                    Text(
+                        text = "$cantidad local(es) · ${etiquetaRubro(codigoFiltro)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextoSecundario,
+                    )
+                }
                 if (puedeGestionar) {
                     SmallPrimaryButton(
                         texto = "＋ Nuevo local",

@@ -61,6 +61,7 @@ import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.FotoPickerButtons
 import pe.condominio.app.ui.components.FotoThumb
 import pe.condominio.app.ui.components.FotosConQuitar
+import pe.condominio.app.ui.components.GlassFilterChip
 import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
@@ -70,6 +71,7 @@ import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.WhatsAppButton
 import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.LuminanciaAmbar
 import pe.condominio.app.ui.theme.Primario
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
@@ -242,32 +244,19 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (soloProgramados) {
-                            SmallSecondaryButton(
-                                texto = "Todos (${todas.size})",
-                                onClick = { soloProgramados = false },
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            SmallPrimaryButton(
-                                texto = "Todos (${todas.size})",
-                                onClick = { soloProgramados = false },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (soloProgramados) {
-                            SmallPrimaryButton(
-                                texto = "Esperados / Programados ($programados)",
-                                onClick = { soloProgramados = true },
-                                modifier = Modifier.weight(1.5f),
-                            )
-                        } else {
-                            SmallSecondaryButton(
-                                texto = "Esperados / Programados ($programados)",
-                                onClick = { soloProgramados = true },
-                                modifier = Modifier.weight(1.5f),
-                            )
-                        }
+                        GlassFilterChip(
+                            texto = "Todos (${todas.size})",
+                            seleccionado = !soloProgramados,
+                            onClick = { soloProgramados = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlassFilterChip(
+                            texto = "Esperados / Programados ($programados)",
+                            seleccionado = soloProgramados,
+                            onClick = { soloProgramados = true },
+                            modifier = Modifier.weight(1.5f),
+                            glowColor = LuminanciaAmbar,
+                        )
                     }
                 }
             }
@@ -349,32 +338,19 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (esProgramado) {
-                        SmallSecondaryButton(
-                            texto = "Ingreso directo",
-                            onClick = { esProgramado = false },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        SmallPrimaryButton(
-                            texto = "Ingreso directo",
-                            onClick = { esProgramado = false },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (esProgramado) {
-                        SmallPrimaryButton(
-                            texto = "Programado",
-                            onClick = { esProgramado = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        SmallSecondaryButton(
-                            texto = "Programado",
-                            onClick = { esProgramado = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    GlassFilterChip(
+                        texto = "Ingreso directo",
+                        seleccionado = !esProgramado,
+                        onClick = { esProgramado = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassFilterChip(
+                        texto = "Programado",
+                        seleccionado = esProgramado,
+                        onClick = { esProgramado = true },
+                        modifier = Modifier.weight(1f),
+                        glowColor = LuminanciaAmbar,
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
             }

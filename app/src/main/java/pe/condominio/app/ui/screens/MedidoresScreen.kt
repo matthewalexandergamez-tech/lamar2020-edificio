@@ -3,6 +3,13 @@ package pe.condominio.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +72,7 @@ import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.EstadoPill
 import pe.condominio.app.ui.components.FotoThumb
 import pe.condominio.app.ui.components.FormCard
+import pe.condominio.app.ui.components.GlassFilterChip
 import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
@@ -92,37 +100,40 @@ fun MedidoresScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMod
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (seccion == TAB_MEDIDORES) {
-                SmallPrimaryButton(
-                    texto = TAB_MEDIDORES,
-                    onClick = {},
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                SmallSecondaryButton(
-                    texto = TAB_MEDIDORES,
-                    onClick = { seccion = TAB_MEDIDORES },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            if (seccion == TAB_LAVANDERIA) {
-                SmallPrimaryButton(
-                    texto = TAB_LAVANDERIA,
-                    onClick = {},
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                SmallSecondaryButton(
-                    texto = TAB_LAVANDERIA,
-                    onClick = { seccion = TAB_LAVANDERIA },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            GlassFilterChip(
+                texto = TAB_MEDIDORES,
+                seleccionado = seccion == TAB_MEDIDORES,
+                onClick = { seccion = TAB_MEDIDORES },
+                modifier = Modifier.weight(1f),
+            )
+            GlassFilterChip(
+                texto = TAB_LAVANDERIA,
+                seleccionado = seccion == TAB_LAVANDERIA,
+                onClick = { seccion = TAB_LAVANDERIA },
+                modifier = Modifier.weight(1f),
+            )
         }
-        if (seccion == TAB_LAVANDERIA) {
-            LavanderiaContenido(data = data, sesion = sesion, viewModel = viewModel)
-        } else {
-            MedidoresContenido(data = data, sesion = sesion, viewModel = viewModel)
+        AnimatedContent(
+            targetState = seccion,
+            transitionSpec = {
+                (
+                    fadeIn(animationSpec = tween(260)) +
+                        scaleIn(initialScale = 0.97f, animationSpec = tween(260))
+                    ) togetherWith (
+                    fadeOut(animationSpec = tween(160)) +
+                        scaleOut(targetScale = 1.02f, animationSpec = tween(160))
+                    )
+            },
+            label = "medidoresSeccion",
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) { seccionVisible ->
+            if (seccionVisible == TAB_LAVANDERIA) {
+                LavanderiaContenido(data = data, sesion = sesion, viewModel = viewModel)
+            } else {
+                MedidoresContenido(data = data, sesion = sesion, viewModel = viewModel)
+            }
         }
     }
 }

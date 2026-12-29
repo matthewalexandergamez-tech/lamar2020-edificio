@@ -1,6 +1,13 @@
 package pe.condominio.app.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +68,7 @@ import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.EstadoPill
 import pe.condominio.app.ui.components.FotoPickerButtons
 import pe.condominio.app.ui.components.FotoThumb
+import pe.condominio.app.ui.components.GlassFilterChip
 import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
@@ -69,6 +77,7 @@ import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.LuminanciaAmbar
 import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 
@@ -181,51 +190,52 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (!soloPorPedir) {
-                        SmallPrimaryButton(
-                            texto = "Todos (${data.inventario.size})",
-                            onClick = { soloPorPedir = false },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        SmallSecondaryButton(
-                            texto = "Todos (${data.inventario.size})",
-                            onClick = { soloPorPedir = false },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                     val porPedir = data.inventario.count { it.estadoReposicion == EstadoReposicion.POR_PEDIR }
-                    if (soloPorPedir) {
-                        SmallPrimaryButton(
-                            texto = "Por pedir ($porPedir)",
-                            onClick = { soloPorPedir = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        SmallSecondaryButton(
-                            texto = "Por pedir ($porPedir)",
-                            onClick = { soloPorPedir = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    GlassFilterChip(
+                        texto = "Todos (${data.inventario.size})",
+                        seleccionado = !soloPorPedir,
+                        onClick = { soloPorPedir = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassFilterChip(
+                        texto = "Por pedir ($porPedir)",
+                        seleccionado = soloPorPedir,
+                        onClick = { soloPorPedir = true },
+                        modifier = Modifier.weight(1f),
+                        glowColor = LuminanciaAmbar,
+                    )
                 }
             }
 
-            if (soloPorPedir) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallPrimaryButton(
-                            texto = "Solicitar al Admin",
-                            onClick = { abrirDialogoSolicitud(pendientesPorSolicitar) },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = pendientesPorSolicitar.isNotEmpty(),
-                        )
-                        SmallSecondaryButton(
-                            texto = "Enviar lista por WhatsApp",
-                            onClick = { compartirListaPorWhatsApp() },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = porPedirItems.isNotEmpty(),
-                        )
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                AnimatedContent(
+                    targetState = soloPorPedir,
+                    transitionSpec = {
+                        (
+                            fadeIn(animationSpec = tween(240)) +
+                                scaleIn(initialScale = 0.97f, animationSpec = tween(240))
+                            ) togetherWith (
+                            fadeOut(animationSpec = tween(150)) +
+                                scaleOut(targetScale = 1.02f, animationSpec = tween(150))
+                            )
+                    },
+                    label = "inventarioFiltro",
+                ) { solo ->
+                    if (solo) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallPrimaryButton(
+                                texto = "Solicitar al Admin",
+                                onClick = { abrirDialogoSolicitud(pendientesPorSolicitar) },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = pendientesPorSolicitar.isNotEmpty(),
+                            )
+                            SmallSecondaryButton(
+                                texto = "Enviar lista por WhatsApp",
+                                onClick = { compartirListaPorWhatsApp() },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = porPedirItems.isNotEmpty(),
+                            )
+                        }
                     }
                 }
             }

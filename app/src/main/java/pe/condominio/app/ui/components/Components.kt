@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -61,9 +62,12 @@ import pe.condominio.app.ui.theme.ErrorFondo
 import pe.condominio.app.ui.theme.ErrorTexto
 import pe.condominio.app.ui.theme.ExitoFondo
 import pe.condominio.app.ui.theme.ExitoTexto
+import pe.condominio.app.ui.theme.LuminanciaCian
+import pe.condominio.app.ui.theme.LuminanciaIndigo
 import pe.condominio.app.ui.theme.PendienteFondo
 import pe.condominio.app.ui.theme.PendienteTexto
 import pe.condominio.app.ui.theme.Primario
+import pe.condominio.app.ui.theme.PrimarioOscuro
 import pe.condominio.app.ui.theme.PropietarioFondo
 import pe.condominio.app.ui.theme.PropietarioTexto
 import pe.condominio.app.ui.theme.SistemaFondo
@@ -93,11 +97,23 @@ fun ScreenHeader(
     subtitulo: String? = null,
     icono: ImageVector? = null,
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(DegradadoInicio, DegradadoFin)))
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(DegradadoInicio, PrimarioOscuro, DegradadoFin)))
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        LuminanciaCian.copy(alpha = 0.65f),
+                        Color.Transparent,
+                        LuminanciaIndigo.copy(alpha = 0.65f),
+                    ),
+                ),
+                shape = shape,
+            )
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
         Row(
@@ -278,10 +294,19 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(48.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(48.dp)
+            .glowPress(
+                interactionSource = interactionSource,
+                glowColor = LuminanciaCian,
+                cornerRadius = 10.dp,
+                enabled = enabled,
+            ),
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Primario,
@@ -307,10 +332,19 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(48.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(48.dp)
+            .glowPress(
+                interactionSource = interactionSource,
+                glowColor = LuminanciaCian,
+                cornerRadius = 10.dp,
+                enabled = enabled,
+            ),
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = Color.White,
@@ -336,10 +370,19 @@ fun SmallPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(40.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(40.dp)
+            .glowPress(
+                interactionSource = interactionSource,
+                glowColor = LuminanciaCian,
+                cornerRadius = 10.dp,
+                enabled = enabled,
+            ),
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Primario,
@@ -364,10 +407,19 @@ fun SmallSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(40.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(40.dp)
+            .glowPress(
+                interactionSource = interactionSource,
+                glowColor = LuminanciaCian,
+                cornerRadius = 10.dp,
+                enabled = enabled,
+            ),
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = Color.White,

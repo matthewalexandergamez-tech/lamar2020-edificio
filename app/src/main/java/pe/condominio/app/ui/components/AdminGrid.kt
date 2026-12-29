@@ -2,6 +2,7 @@ package pe.condominio.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,6 +28,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +39,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.ui.theme.AzulSuave
 import pe.condominio.app.ui.theme.Borde
+import pe.condominio.app.ui.theme.LuminanciaAmbar
+import pe.condominio.app.ui.theme.LuminanciaCian
 import pe.condominio.app.ui.theme.Pendiente
 import pe.condominio.app.ui.theme.Primario
 import pe.condominio.app.ui.theme.TextoPrincipal
@@ -60,9 +64,16 @@ fun AdminGridCard(
     icono: ImageVector? = null,
     resaltado: Boolean = false,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Card(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .glowPress(
+                interactionSource = interactionSource,
+                glowColor = if (resaltado) LuminanciaAmbar else LuminanciaCian,
+                cornerRadius = 16.dp,
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(
@@ -70,6 +81,7 @@ fun AdminGridCard(
             color = if (resaltado) Pendiente else Borde,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        interactionSource = interactionSource,
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(
@@ -156,14 +168,21 @@ fun AdminFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = Primario,
+    glowColor: Color = LuminanciaCian,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     ExtendedFloatingActionButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.glowPress(
+            interactionSource = interactionSource,
+            glowColor = glowColor,
+            cornerRadius = 18.dp,
+        ),
         containerColor = containerColor,
         contentColor = Color.White,
         shape = RoundedCornerShape(18.dp),
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+        interactionSource = interactionSource,
         icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
         text = {
             Text(

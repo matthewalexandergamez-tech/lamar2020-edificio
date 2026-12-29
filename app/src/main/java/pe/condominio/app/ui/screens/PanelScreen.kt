@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,8 +29,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +105,7 @@ import pe.condominio.app.data.model.TipoCompra
 import pe.condominio.app.data.model.TipoMedidor
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.domain.enPeriodo
+import pe.condominio.app.domain.escalaHeroTarjeta
 import pe.condominio.app.domain.formatearMonto
 import pe.condominio.app.domain.gastosVisibles
 import pe.condominio.app.domain.incidenciasVisibles
@@ -122,6 +129,7 @@ import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.RoleBadge
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
+import pe.condominio.app.ui.components.glowClickable
 import pe.condominio.app.ui.navigation.AppDestination
 import pe.condominio.app.ui.theme.AcentoAmbar
 import pe.condominio.app.ui.theme.AcentoAmbarFondo
@@ -140,6 +148,9 @@ import pe.condominio.app.ui.theme.Error
 import pe.condominio.app.ui.theme.HeroMarinoFin
 import pe.condominio.app.ui.theme.HeroMarinoInicio
 import pe.condominio.app.ui.theme.HeroMarinoMedio
+import pe.condominio.app.ui.theme.LuminanciaAmbar
+import pe.condominio.app.ui.theme.LuminanciaCian
+import pe.condominio.app.ui.theme.LuminanciaIndigo
 import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
@@ -1003,35 +1014,144 @@ private fun PanelHero(
             state = listState,
             flingBehavior = flingBehavior,
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 18.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(vitales) { vital ->
-                HeroVitalCard(vital = vital)
+            itemsIndexed(vitales) { indice, vital ->
+                val info = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == listState.firstVisibleItemIndex }
+                val fraccion = if (info != null && info.size > 0) {
+                    (listState.firstVisibleItemScrollOffset.toFloat() / info.size).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val escala = escalaHeroTarjeta(
+                    indice = indice,
+                    primerVisible = listState.firstVisibleItemIndex,
+                    fraccion = fraccion,
+                )
+                HeroVitalCard(vital = vital, escala = escala)
             }
+        }
+
+        HeroIndicadores(
+            listState = listState,
+            total = vitales.size,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(bottom = 14.dp),
+        )
+    }
+}
+
+private fun glowParaAcento(acento: AcentoVital): Color =
+    if (acento == PastelAmbar) LuminanciaAmbar else LuminanciaCian
+
+@Composable
+private fun HeroIndicadores(
+    listState: LazyListState,
+    total: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (total <= 1) return
+    val info = listState.layoutInfo.visibleItemsInfo
+        .firstOrNull { it.index == listState.firstVisibleItemIndex }
+    val fraccion = if (info != null && info.size > 0) {
+        (listState.firstVisibleItemScrollOffset.toFloat() / info.size).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val activo = (listState.firstVisibleItemIndex + if (fraccion >= 0.5f) 1 else 0)
+        .coerceIn(0, total - 1)
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(total) { indice ->
+            val seleccionado = indice == activo
+            val ancho by animateDpAsState(
+                targetValue = if (seleccionado) 26.dp else 8.dp,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "luminanceIndicadorAncho",
+            )
+            Box(
+                modifier = Modifier
+                    .width(ancho)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .then(
+                        if (seleccionado) {
+                            Modifier
+                                .shadow(
+                                    elevation = 4.dp,
+                                    shape = RoundedCornerShape(50),
+                                    clip = false,
+                                    ambientColor = LuminanciaCian,
+                                    spotColor = LuminanciaIndigo,
+                                )
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(LuminanciaCian, LuminanciaIndigo),
+                                    ),
+                                )
+                        } else {
+                            Modifier.background(Color.White.copy(alpha = 0.32f))
+                        },
+                    ),
+            )
         }
     }
 }
 
 @Composable
-private fun HeroVitalCard(vital: VitalCardData) {
+private fun HeroVitalCard(vital: VitalCardData, escala: Float = 1f) {
     val shape = RoundedCornerShape(24.dp)
+    val glowColor = glowParaAcento(vital.acento)
     Column(
         modifier = Modifier
             .width(215.dp)
             .height(152.dp)
-            .shadow(10.dp, shape, clip = false)
+            .graphicsLayer {
+                scaleX = escala
+                scaleY = escala
+            }
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = LuminanciaCian,
+                spotColor = LuminanciaIndigo,
+            )
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.98f),
-                        Color(0xFFEFF7FF).copy(alpha = 0.95f),
+                        Color(0xFF0B1730).copy(alpha = 0.86f),
+                        Color(0xFF10325F).copy(alpha = 0.72f),
+                        Color(0xFF1E3A8A).copy(alpha = 0.58f),
                     ),
                 ),
             )
-            .border(1.dp, Color.White.copy(alpha = 0.85f), shape)
-            .clickable(onClick = vital.onClick)
+            .glowClickable(
+                glowColor = glowColor,
+                cornerRadius = 24.dp,
+                onClick = vital.onClick,
+            )
+            .border(
+                width = 1.4.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        LuminanciaCian.copy(alpha = 0.9f),
+                        LuminanciaCian.copy(alpha = 0.14f),
+                        LuminanciaIndigo.copy(alpha = 0.85f),
+                    ),
+                ),
+                shape = shape,
+            )
             .padding(14.dp),
     ) {
         Row(
@@ -1060,7 +1180,7 @@ private fun HeroVitalCard(vital: VitalCardData) {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = TextoSecundario.copy(alpha = 0.7f),
+                tint = Color.White.copy(alpha = 0.68f),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -1068,7 +1188,7 @@ private fun HeroVitalCard(vital: VitalCardData) {
         Text(
             text = vital.titulo,
             style = MaterialTheme.typography.labelMedium,
-            color = TextoSecundario,
+            color = Color(0xFFBAE6FD).copy(alpha = 0.9f),
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1080,7 +1200,7 @@ private fun HeroVitalCard(vital: VitalCardData) {
                 fontSize = 30.sp,
                 lineHeight = 34.sp,
             ),
-            color = TextoPrincipal,
+            color = Color.White,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1088,7 +1208,7 @@ private fun HeroVitalCard(vital: VitalCardData) {
         Text(
             text = vital.detalle,
             style = MaterialTheme.typography.labelSmall,
-            color = vital.acento.icono,
+            color = vital.acento.fin,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1109,8 +1229,12 @@ private fun AccionVitalCard(
             .shadow(3.dp, shape, clip = false)
             .clip(shape)
             .background(Color.White)
+            .glowClickable(
+                glowColor = glowParaAcento(acento),
+                cornerRadius = 20.dp,
+                onClick = onClick,
+            )
             .border(1.dp, Borde.copy(alpha = 0.75f), shape)
-            .clickable(onClick = onClick)
             .padding(14.dp),
     ) {
         Row(

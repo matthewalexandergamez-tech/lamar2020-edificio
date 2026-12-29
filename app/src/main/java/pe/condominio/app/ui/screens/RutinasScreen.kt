@@ -49,6 +49,7 @@ import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.DetailTitulo
 import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.EstadoPill
+import pe.condominio.app.ui.components.GlowProgressBar
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SmallPrimaryButton
@@ -321,6 +322,18 @@ private fun DetalleTarea(
     )
     Text(
         text = if (tarea.enCurso) "Tiempo en curso" else "Tiempo acumulado",
+        style = MaterialTheme.typography.bodySmall,
+        color = TextoSecundario,
+    )
+    Spacer(Modifier.height(10.dp))
+    GlowProgressBar(
+        progreso = (total.toFloat() / 3600f).coerceIn(0f, 1f),
+        modifier = Modifier.fillMaxWidth(),
+        height = 8.dp,
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = "Avance de la referencia horaria (1 h)",
         style = MaterialTheme.typography.bodySmall,
         color = TextoSecundario,
     )

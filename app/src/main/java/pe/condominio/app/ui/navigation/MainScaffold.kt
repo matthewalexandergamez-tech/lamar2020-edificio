@@ -3,7 +3,13 @@ package pe.condominio.app.ui.navigation
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -343,6 +349,30 @@ fun MainScaffold(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(260)) +
+                            slideInHorizontally(
+                                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                            ) { ancho -> ancho / 10 }
+                    },
+                    exitTransition = {
+                        fadeOut(animationSpec = tween(180)) +
+                            slideOutHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            ) { ancho -> -ancho / 16 }
+                    },
+                    popEnterTransition = {
+                        fadeIn(animationSpec = tween(260)) +
+                            slideInHorizontally(
+                                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                            ) { ancho -> -ancho / 10 }
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(180)) +
+                            slideOutHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            ) { ancho -> ancho / 16 }
+                    },
                 ) {
                 composable(AppDestination.PANEL.route) {
                     PanelScreen(
