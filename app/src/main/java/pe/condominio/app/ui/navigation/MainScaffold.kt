@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,12 +26,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +47,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -91,7 +93,6 @@ import pe.condominio.app.ui.screens.BitacoraScreen
 import pe.condominio.app.ui.screens.ChecklistScreen
 import pe.condominio.app.ui.screens.ComprasScreen
 import pe.condominio.app.ui.screens.DanosScreen
-import pe.condominio.app.ui.screens.DashboardScreen
 import pe.condominio.app.ui.screens.DirectorioScreen
 import pe.condominio.app.ui.screens.GastosScreen
 import pe.condominio.app.ui.screens.IncidenciasScreen
@@ -100,6 +101,7 @@ import pe.condominio.app.ui.screens.MantenimientosScreen
 import pe.condominio.app.ui.screens.MantenimientosTecnicosScreen
 import pe.condominio.app.ui.screens.MedidoresScreen
 import pe.condominio.app.ui.screens.PadronScreen
+import pe.condominio.app.ui.screens.PanelScreen
 import pe.condominio.app.ui.screens.PaquetesScreen
 import pe.condominio.app.ui.screens.PlanoComercialScreen
 import pe.condominio.app.ui.screens.ReglamentoScreen
@@ -140,10 +142,10 @@ private enum class TabInferior(
     val icon: ImageVector,
     val ruta: String,
 ) {
-    INICIO("Inicio", Icons.Filled.Home, AppDestination.PANEL.route),
-    OPERACION("Operación", Icons.Filled.List, AppDestination.PAQUETES.route),
-    COMUNIDAD("Comunidad", Icons.Filled.Notifications, AppDestination.ANUNCIOS.route),
-    MAS("Más", Icons.Filled.MoreVert, RUTA_GESTION),
+    INICIO("Inicio", Icons.Rounded.Home, AppDestination.PANEL.route),
+    OPERACION("Operación", Icons.Rounded.Inventory2, AppDestination.PAQUETES.route),
+    COMUNIDAD("Comunidad", Icons.Rounded.Group, AppDestination.ANUNCIOS.route),
+    MAS("Más", Icons.Rounded.Apps, RUTA_GESTION),
 }
 
 private fun tabDesdeRuta(destino: AppDestination?, ruta: String): TabInferior = when {
@@ -169,6 +171,8 @@ fun MainScaffold(
     val destinoActual = AppDestination.desdeRuta(rutaActual) ?: AppDestination.PANEL
     val visibles = remember(sesion.rol) { AppDestination.visibles(sesion.rol) }
     val tabSeleccionado = tabDesdeRuta(AppDestination.desdeRuta(rutaActual), rutaActual)
+    // El Panel tiene su propio Hero a pantalla completa (con botón de menú propio).
+    val esPanel = rutaActual == AppDestination.PANEL.route
 
     fun navegarA(ruta: String, comoTab: Boolean = false) {
         if (ruta == rutaActual) return
@@ -199,6 +203,8 @@ fun MainScaffold(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        // En el Plano Comercial los gestos horizontales/verticales son del mapa, no del menú lateral.
+        gesturesEnabled = rutaActual != AppDestination.PLANO_COMERCIAL.route,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(308.dp),
@@ -224,41 +230,48 @@ fun MainScaffold(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = FondoApp,
+            contentWindowInsets = if (esPanel) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                ScaffoldDefaults.contentWindowInsets
+            },
             topBar = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(DegradadoInicio, DegradadoFin))),
-                ) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = if (rutaActual == RUTA_GESTION) "Gestión y más" else destinoActual.label,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Menu,
-                                    contentDescription = "Abrir menú",
-                                    tint = Color.White,
+                if (!esPanel) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Brush.horizontalGradient(listOf(DegradadoInicio, DegradadoFin))),
+                    ) {
+                        TopAppBar(
+                            title = {
+                                Text(
+                                    text = if (rutaActual == RUTA_GESTION) "Gestión y más" else destinoActual.label,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                 )
-                            }
-                        },
-                        actions = {
-                            Box(modifier = Modifier.padding(end = 12.dp)) {
-                                RoleBadge(sesion.rol.label)
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = Color.White,
-                            navigationIconContentColor = Color.White,
-                        ),
-                    )
+                            },
+                            navigationIcon = {
+                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Menu,
+                                        contentDescription = "Abrir menú",
+                                        tint = Color.White,
+                                    )
+                                }
+                            },
+                            actions = {
+                                Box(modifier = Modifier.padding(end = 12.dp)) {
+                                    RoleBadge(sesion.rol.label)
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                titleContentColor = Color.White,
+                                navigationIconContentColor = Color.White,
+                            ),
+                        )
+                    }
                 }
             },
             bottomBar = {
@@ -303,11 +316,12 @@ fun MainScaffold(
                     .fillMaxSize(),
             ) {
                 composable(AppDestination.PANEL.route) {
-                    DashboardScreen(
+                    PanelScreen(
                         data = data,
                         sesion = sesion,
                         viewModel = viewModel,
                         onNavigate = { destino -> navegarA(destino.route) },
+                        onOpenMenu = { scope.launch { drawerState.open() } },
                     )
                 }
                 composable(RUTA_GESTION) {
@@ -488,7 +502,7 @@ private fun DrawerContent(
                         fontSize = 11.sp,
                     )
                     Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
+                        imageVector = Icons.Rounded.ExpandMore,
                         contentDescription = if (abierto) "Contraer" else "Desplegar",
                         tint = TextoMenuSuave,
                         modifier = Modifier
@@ -599,6 +613,7 @@ private fun GestionScreen(
         item {
             ScreenHeader(
                 titulo = "Gestión y más",
+                icono = Icons.Rounded.Apps,
                 subtitulo = "Todos los módulos disponibles para tu rol (${sesion.rol.label}). Toca uno para abrirlo.",
             )
         }

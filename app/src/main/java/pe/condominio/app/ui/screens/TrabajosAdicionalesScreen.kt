@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.rounded.WorkHistory
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,7 +67,9 @@ fun TrabajosAdicionalesScreen(viewModel: CondominioViewModel, sesion: Usuario) {
     val context = LocalContext.current
     if (!sesion.rol.puedeVerTrabajosAdicionales()) {
         Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            AppCard { EmptyState("Módulo privado del conserje.") }
+            AppCard {
+                EmptyState("Módulo privado del conserje.", icono = Icons.Rounded.WorkHistory)
+            }
         }
         return
     }
@@ -107,6 +109,7 @@ fun TrabajosAdicionalesScreen(viewModel: CondominioViewModel, sesion: Usuario) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Mis trabajos adicionales",
+                    icono = Icons.Rounded.WorkHistory,
                     subtitulo = "Trabajos extra que haces fuera de tus funciones, con lo que ganas en soles. " +
                         "Registro 100 % privado y local: no se envía al edificio ni lo ve administración.",
                 )
@@ -148,7 +151,12 @@ fun TrabajosAdicionalesScreen(viewModel: CondominioViewModel, sesion: Usuario) {
 
             if (trabajos.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Aún no registras trabajos adicionales. Usa + Trabajo para agregar el primero.") }
+                    AppCard {
+                        EmptyState(
+                            "Aún no registras trabajos adicionales. Usa + Trabajo para agregar el primero.",
+                            icono = Icons.Rounded.WorkHistory,
+                        )
+                    }
                 }
             }
 
@@ -160,7 +168,7 @@ fun TrabajosAdicionalesScreen(viewModel: CondominioViewModel, sesion: Usuario) {
                     fecha = "Fecha: ${trabajo.fecha.ifBlank { "—" }}",
                     estado = formatearSoles(trabajo.monto),
                     estadoTipo = EstadoPill.OK,
-                    icono = Icons.Filled.Build,
+                    icono = Icons.Rounded.WorkHistory,
                     resaltado = trabajo.fecha.trim().take(7) == mesActual,
                     onClick = { detalleId = trabajo.id },
                 )

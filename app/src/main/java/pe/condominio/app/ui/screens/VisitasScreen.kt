@@ -15,7 +15,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -136,6 +137,7 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Accesos y visitas",
+                    icono = Icons.Rounded.Badge,
                     subtitulo = "Ahora dentro: $dentro · Esperados / programados: $programados. " +
                         if (veTodo) {
                             "Valida el ingreso de visitas programadas y registra las salidas."
@@ -186,6 +188,7 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                     AppCard {
                         EmptyState(
                             if (soloProgramados) "No hay visitas esperadas / programadas." else "Sin accesos registrados.",
+                            icono = Icons.Rounded.HowToReg,
                         )
                     }
                 }
@@ -208,7 +211,11 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                         visita.estado.label
                     },
                     fotoArchivo = null,
-                    icono = Icons.Filled.Person,
+                    icono = if (visita.estado == EstadoAcceso.PROGRAMADO) {
+                        Icons.Rounded.HowToReg
+                    } else {
+                        Icons.Rounded.Badge
+                    },
                     resaltado = visita.estado == EstadoAcceso.PROGRAMADO,
                     onClick = { detalleId = visita.id },
                 )

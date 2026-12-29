@@ -14,7 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +68,12 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
     val esAdmin = sesion.rol.puedeGestionarCompras()
     val esConserje = sesion.rol.puedeRegistrarReembolso()
     if (!esAdmin && !esConserje) {
-        AppCard(modifier = Modifier.fillMaxWidth()) { EmptyState("Módulo solo para administración y conserjería.") }
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            EmptyState(
+                "Módulo solo para administración y conserjería.",
+                icono = Icons.Rounded.ShoppingCart,
+            )
+        }
         return
     }
 
@@ -96,6 +102,7 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
         item {
             ScreenHeader(
                 titulo = "Compras y reembolsos",
+                icono = Icons.Rounded.ShoppingCart,
                 subtitulo = if (esAdmin) {
                     "Registra compras directas con boleta y paga los reembolsos del conserje."
                 } else {
@@ -139,7 +146,7 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                             )
                             Spacer(Modifier.size(8.dp))
                             IconButton(onClick = { fotoProducto = null }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Quitar foto de producto")
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar foto de producto")
                             }
                         }
                     }
@@ -162,7 +169,7 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
                         )
                         Spacer(Modifier.size(8.dp))
                         IconButton(onClick = { fotoBoleta = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Quitar foto de boleta")
+                            Icon(Icons.Rounded.Close, contentDescription = "Quitar foto de boleta")
                         }
                     }
                 }
@@ -205,7 +212,11 @@ fun ComprasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
         }
 
         if (compras.isEmpty()) {
-            item { AppCard { EmptyState("Sin compras ni reembolsos.") } }
+            item {
+                AppCard {
+                    EmptyState("Sin compras ni reembolsos.", icono = Icons.Rounded.ShoppingCart)
+                }
+            }
         }
 
         items(compras, key = { it.id }) { compra ->

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +71,7 @@ fun GastosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
         item {
             ScreenHeader(
                 titulo = "Gastos comunes y cuotas",
+                icono = Icons.Rounded.MonetizationOn,
                 subtitulo = if (sesion.rol == Rol.PROPIETARIO) {
                     "Tus cuotas y cargos."
                 } else {
@@ -132,7 +135,11 @@ fun GastosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
         }
 
         if (gastos.isEmpty()) {
-            item { AppCard { EmptyState("Sin cargos.") } }
+            item {
+                AppCard {
+                    EmptyState("Sin cargos.", icono = Icons.Rounded.MonetizationOn)
+                }
+            }
         }
 
         items(gastos, key = { it.id }) { gasto ->

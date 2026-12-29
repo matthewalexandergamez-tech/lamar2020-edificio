@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.rounded.OutdoorGrill
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -118,6 +118,7 @@ fun ReservasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Reservas · Parrilla / Azotea",
+                    icono = Icons.Rounded.OutdoorGrill,
                     subtitulo = when (sesion.rol) {
                         Rol.ADMIN -> "Solo administración aprueba o rechaza solicitudes. Toca una tarjeta para revisar y decidir."
                         Rol.CONSERJE -> "Reservas confirmadas. Toca una tarjeta para registrar el cierre tras la inspección con fotos."
@@ -134,6 +135,7 @@ fun ReservasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                                 Rol.CONSERJE -> "No hay reservas confirmadas por inspeccionar."
                                 else -> "Sin reservas registradas."
                             },
+                            icono = Icons.Rounded.OutdoorGrill,
                         )
                     }
                 }
@@ -165,7 +167,7 @@ fun ReservasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                     estado = estadoTexto,
                     estadoTipo = estadoTipo,
                     fotoArchivo = reserva.fotosEntrega.firstOrNull()?.archivo,
-                    icono = Icons.Filled.DateRange,
+                    icono = Icons.Rounded.OutdoorGrill,
                     resaltado = resaltado,
                     onClick = { detalleId = reserva.id },
                 )

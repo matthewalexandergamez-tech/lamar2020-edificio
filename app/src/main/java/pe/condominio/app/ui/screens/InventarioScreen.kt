@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +69,12 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
     val context = LocalContext.current
     if (!sesion.rol.puedeGestionarInventario()) {
         Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            AppCard { EmptyState("El inventario es un módulo privado de conserjería.") }
+            AppCard {
+                EmptyState(
+                    "El inventario es un módulo privado de conserjería.",
+                    icono = Icons.Rounded.Construction,
+                )
+            }
         }
         return
     }
@@ -128,6 +133,7 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Inventario de conserjería",
+                    icono = Icons.Rounded.Construction,
                     subtitulo = "Herramientas, insumos y repuestos. Toca una tarjeta para ver el detalle, editar o eliminar. Módulo privado del conserje.",
                 )
             }
@@ -172,6 +178,7 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                     AppCard {
                         EmptyState(
                             if (soloPorPedir) "No hay ítems por pedir." else "Inventario vacío. Usa + Ítem para agregar.",
+                            icono = Icons.Rounded.Construction,
                         )
                     }
                 }
@@ -190,7 +197,7 @@ fun InventarioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                     estado = estadoTexto,
                     estadoTipo = estadoTipo,
                     fotoArchivo = item.foto?.archivo,
-                    icono = Icons.Filled.List,
+                    icono = Icons.Rounded.Construction,
                     resaltado = item.estadoReposicion == EstadoReposicion.POR_PEDIR,
                     onClick = { detalleId = item.id },
                 )

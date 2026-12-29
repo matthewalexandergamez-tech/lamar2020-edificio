@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +70,7 @@ fun BitacoraScreen(data: AppData, @Suppress("UNUSED_PARAMETER") sesion: Usuario)
         item {
             ScreenHeader(
                 titulo = "Bitácora de auditoría",
+                icono = Icons.Rounded.History,
                 subtitulo = "Registro automático de cada acción. Solo visible para el administrador.",
             )
         }
@@ -126,7 +129,11 @@ fun BitacoraScreen(data: AppData, @Suppress("UNUSED_PARAMETER") sesion: Usuario)
         }
 
         if (filtrados.isEmpty()) {
-            item { AppCard { EmptyState("No hay eventos que coincidan con el filtro.") } }
+            item {
+                AppCard {
+                    EmptyState("No hay eventos que coincidan con el filtro.", icono = Icons.Rounded.History)
+                }
+            }
         }
 
         items(filtrados, key = { it.id }) { evento ->

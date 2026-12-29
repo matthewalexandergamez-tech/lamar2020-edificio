@@ -22,8 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -242,6 +242,7 @@ fun PadronScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Padrón y residentes",
+                    icono = Icons.Rounded.Group,
                     subtitulo = when {
                         esStaff -> "Fichas de departamentos con varios integrantes y foto de perfil, " +
                             "inquilino temporal vigente y cuentas del edificio. Toca una tarjeta para ver el detalle."
@@ -262,7 +263,9 @@ fun PadronScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
 
             if (visibles.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Sin departamentos visibles.") }
+                    AppCard {
+                        EmptyState("Sin departamentos visibles.", icono = Icons.Rounded.Group)
+                    }
                 }
             }
 
@@ -290,7 +293,7 @@ fun PadronScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
                         EstadoPill.NEUTRAL
                     },
                     fotoArchivo = data.fotoPrincipalDe(depto.numero),
-                    icono = Icons.Filled.AccountCircle,
+                    icono = Icons.Rounded.Group,
                     resaltado = data.tieneInquilinoVigente(depto.numero),
                     onClick = { detalleDepto = depto.numero },
                 )
@@ -489,7 +492,7 @@ fun PadronScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel)
                             },
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                imageVector = Icons.Rounded.Close,
                                 contentDescription = "Quitar integrante",
                                 tint = Error,
                             )

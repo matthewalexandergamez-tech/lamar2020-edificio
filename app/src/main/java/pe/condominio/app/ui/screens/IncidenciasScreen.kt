@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,6 +104,7 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Incidencias",
+                    icono = Icons.Rounded.ReportProblem,
                     subtitulo = if (esAdmin) {
                         "Vista de administración: todas las incidencias del edificio. Solo administración cambia el estado (Pendiente → En revisión → Resuelto)."
                     } else {
@@ -114,7 +115,9 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
 
             if (incidencias.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Sin incidencias reportadas.") }
+                    AppCard {
+                        EmptyState("Sin incidencias reportadas.", icono = Icons.Rounded.ReportProblem)
+                    }
                 }
             }
 
@@ -136,7 +139,7 @@ fun IncidenciasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewM
                         EstadoIncidencia.PENDIENTE -> EstadoPill.CANCELADO
                     },
                     fotoArchivo = incidencia.fotos.firstOrNull()?.archivo,
-                    icono = Icons.Filled.Warning,
+                    icono = Icons.Rounded.ReportProblem,
                     resaltado = incidencia.estado == EstadoIncidencia.PENDIENTE,
                     onClick = { detalleId = incidencia.id },
                 )

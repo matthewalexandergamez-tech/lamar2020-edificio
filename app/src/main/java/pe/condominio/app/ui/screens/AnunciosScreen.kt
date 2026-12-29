@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ fun AnunciosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
         item {
             ScreenHeader(
                 titulo = "Anuncios",
+                icono = Icons.Rounded.Campaign,
                 subtitulo = "Comunicados de la administración.",
             )
         }
@@ -92,7 +95,11 @@ fun AnunciosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
         }
 
         if (anuncios.isEmpty()) {
-            item { AppCard { EmptyState("Sin anuncios.") } }
+            item {
+                AppCard {
+                    EmptyState("Sin anuncios.", icono = Icons.Rounded.Campaign)
+                }
+            }
         }
 
         items(anuncios, key = { it.id }) { anuncio ->

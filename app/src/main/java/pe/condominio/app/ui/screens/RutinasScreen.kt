@@ -15,8 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,7 +83,7 @@ fun RutinasScreen(viewModel: CondominioViewModel, sesion: Usuario) {
     val context = LocalContext.current
     if (sesion.rol != Rol.CONSERJE) {
         Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            AppCard { EmptyState("Módulo privado de conserjería.") }
+            AppCard { EmptyState("Módulo privado de conserjería.", icono = Icons.Rounded.Timer) }
         }
         return
     }
@@ -118,13 +117,19 @@ fun RutinasScreen(viewModel: CondominioViewModel, sesion: Usuario) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Mis rutinas",
+                    icono = Icons.Rounded.Timer,
                     subtitulo = "Registro privado de tus tareas y tiempos. Se guarda solo en este teléfono (conserje_privado.json) y nunca se envía al edificio.",
                 )
             }
 
             if (tareas.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Aún no tienes tareas registradas. Usa + Tarea para crear la primera.") }
+                    AppCard {
+                        EmptyState(
+                            "Aún no tienes tareas registradas. Usa + Tarea para crear la primera.",
+                            icono = Icons.Rounded.Timer,
+                        )
+                    }
                 }
             }
 
@@ -136,7 +141,7 @@ fun RutinasScreen(viewModel: CondominioViewModel, sesion: Usuario) {
                     detalle = "Acumulado: ${formatearDuracion(total)}",
                     estado = if (tarea.enCurso) "En curso" else "Pausada",
                     estadoTipo = if (tarea.enCurso) EstadoPill.PENDIENTE else EstadoPill.NEUTRAL,
-                    icono = Icons.Filled.PlayArrow,
+                    icono = Icons.Rounded.Timer,
                     resaltado = tarea.enCurso,
                     onClick = { detalleId = tarea.id },
                 )
@@ -168,7 +173,9 @@ fun RutinasScreen(viewModel: CondominioViewModel, sesion: Usuario) {
 
             if (historial.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Sin sesiones registradas todavía.") }
+                    AppCard {
+                        EmptyState("Sin sesiones registradas todavía.", icono = Icons.Rounded.Timer)
+                    }
                 }
             }
 

@@ -5,13 +5,16 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.BlurMaskFilter
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.view.MotionEvent
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +26,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,6 +103,9 @@ private const val USER_AGENT_MAPA = "LaMar2020Edificio/1.0"
 private fun etiquetaRubro(codigo: String): String =
     Catalogos.rubrosComerciales.firstOrNull { it.first == codigo }?.second ?: codigo.ifBlank { "Sin rubro" }
 
+/** Color de La Mar 2020 (Azul Noche) para diferenciarlo de los rubros comerciales. */
+private val colorEdificio: Int = 0xFF0F172A.toInt()
+
 /** Color del pin según el rubro del local comercial. */
 private fun colorRubro(codigo: String): Int = when (codigo) {
     "COMIDA_RESTAURANTES" -> 0xFFE8590C.toInt()
@@ -102,50 +113,76 @@ private fun colorRubro(codigo: String): Int = when (codigo) {
     "FARMACIAS" -> 0xFFC2255C.toInt()
     "FERRETERIAS" -> 0xFF6B4FBB.toInt()
     "GAS_AGUA" -> 0xFF1971C2.toInt()
-    else -> 0xFF1E3A8A.toInt()
+    else -> 0xFF64748B.toInt()
 }
 
 /**
- * Dibuja un pin (gota) de color con borde blanco para los marcadores de osmdroid.
+ * Dibuja un marcador circular moderno con borde blanco, brillo y sombra difusa.
  * El bitmap se marca con la densidad de la pantalla para que su tamaño sea constante en dp.
+ * [escala] permite destacar el marcador del edificio frente a los pines de los rubros.
  */
-private fun pinDrawable(context: Context, color: Int): Drawable {
+private fun crearPinMarcador(context: Context, colorHex: Int, escala: Float = 1f): Drawable {
     val density = context.resources.displayMetrics.density
-    val ancho = (30f * density).coerceAtLeast(24f).toInt()
-    val alto = (40f * density).coerceAtLeast(32f).toInt()
-    val bitmap = Bitmap.createBitmap(ancho, alto, Bitmap.Config.ARGB_8888)
+    val diametro = (32f * escala * density).coerceAtLeast(24f)
+    val margenSombra = 7f * density
+    val lado = (diametro + margenSombra * 2f).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
     bitmap.density = context.resources.displayMetrics.densityDpi
     val canvas = Canvas(bitmap)
+    val cx = lado / 2f
+    val cy = lado / 2f
+    val radio = diametro / 2f
 
-    val radio = ancho * 0.42f
-    val cx = ancho / 2f
-    val cy = radio + 2f * density
-    val relleno = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color
+    // Sombra difusa debajo del marcador
+    val sombra = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = 0x99000000.toInt()
         style = Paint.Style.FILL
+        maskFilter = BlurMaskFilter(4.5f * density, BlurMaskFilter.Blur.NORMAL)
     }
-    val borde = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = android.graphics.Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * density
-    }
+    canvas.drawCircle(cx, cy + 1.5f * density, radio + 0.6f * density, sombra)
 
-    // Punta inferior del pin
-    val punta = Path().apply {
-        moveTo(cx - radio * 0.55f, cy + radio * 0.65f)
-        lineTo(cx, alto - 2f * density)
-        lineTo(cx + radio * 0.55f, cy + radio * 0.65f)
-        close()
-    }
-    canvas.drawPath(punta, relleno)
-    canvas.drawCircle(cx, cy, radio, relleno)
-    canvas.drawPath(punta, borde)
-    canvas.drawCircle(cx, cy, radio, borde)
-    // Punto blanco central
-    canvas.drawCircle(cx, cy, radio * 0.36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = android.graphics.Color.WHITE
+    // Borde blanco
+    canvas.drawCircle(
+        cx,
+        cy,
+        radio,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = Paint.Style.FILL
+        },
+    )
+
+    // Relleno de color
+    val radioColor = radio - 2.5f * density
+    canvas.drawCircle(
+        cx,
+        cy,
+        radioColor,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = colorHex
         style = Paint.Style.FILL
-    })
+        },
+    )
+
+    // Brillo superior y punto blanco central
+    canvas.drawCircle(
+        cx - radioColor * 0.28f,
+        cy - radioColor * 0.30f,
+        radioColor * 0.42f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x40FFFFFF
+            style = Paint.Style.FILL
+        },
+    )
+    canvas.drawCircle(
+        cx,
+        cy,
+        radioColor * 0.30f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = Paint.Style.FILL
+        },
+    )
     return BitmapDrawable(context.resources, bitmap)
 }
 
@@ -173,11 +210,47 @@ private fun abrirRutaGps(context: Context, lat: Double, lng: Double) {
 }
 
 private class EstadoMapa {
-    var mapView: MapView? = null
     var marcadorEdificio: Marker? = null
     var overlayEventos: MapEventsOverlay? = null
     var marcadoresLocales: List<Marker> = emptyList()
     var claveLocales: String = ""
+}
+
+/** Crea la única instancia de MapView (osmdroid) con todos los ajustes de fluidez y gestos. */
+private fun crearMapView(context: Context): MapView {
+    Configuration.getInstance().apply {
+        load(
+            context.applicationContext,
+            android.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext),
+        )
+        userAgentValue = USER_AGENT_MAPA
+        tileDownloadThreads = 6.toShort()
+        tileFileSystemThreads = 4.toShort()
+    }
+    return MapView(context).apply {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(true)
+        zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+        setMinZoomLevel(13.0)
+        setMaxZoomLevel(20.0)
+        isTilesScaledToDpi = true
+        controller.setZoom(16.0)
+        controller.setCenter(GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG))
+        // Los gestos del mapa (arrastre, pellizco con 2 dedos) no deben ser interceptados
+        // por el contenedor de Compose / drawer lateral.
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_MOVE,
+                -> view.parent?.requestDisallowInterceptTouchEvent(true)
+
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL,
+                -> view.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+    }
 }
 
 /**
@@ -253,25 +326,32 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         mostrarFormulario = true
     }
 
-    DisposableEffect(lifecycleOwner) {
+    // Una única instancia de MapView durante toda la estancia en la pantalla:
+    // tocar marcadores o recomponer no recrea el mapa ni recarga las teselas.
+    val mapView = remember(context) { crearMapView(context) }
+
+    DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> estadoMapa.mapView?.onResume()
-                Lifecycle.Event.ON_PAUSE -> estadoMapa.mapView?.onPause()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            mapView.onResume()
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            estadoMapa.mapView?.onDetach()
-            estadoMapa.mapView = null
+            mapView.onPause()
+            mapView.onDetach()
         }
     }
 
     LaunchedEffect(seleccionandoMapa) {
         if (seleccionandoMapa) {
-            estadoMapa.mapView?.controller?.animateTo(
+            mapView.controller.animateTo(
                 GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG),
                 17.0,
                 450L,
@@ -285,7 +365,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         val local = todos.firstOrNull { it.id == id } ?: return@LaunchedEffect
         val lat = local.latitud ?: return@LaunchedEffect
         val lng = local.longitud ?: return@LaunchedEffect
-        estadoMapa.mapView?.controller?.animateTo(GeoPoint(lat, lng), 17.0, 450L)
+        mapView.controller.animateTo(GeoPoint(lat, lng), 17.0, 450L)
     }
 
     LazyColumn(
@@ -297,6 +377,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         item {
             ScreenHeader(
                 titulo = "Plano comercial de Punta Hermosa",
+                icono = Icons.Rounded.Explore,
                 subtitulo = "Mapa nativo con los locales cerca del edificio. Toca un pin o una tarjeta para ver " +
                     "la distancia y «Cómo llegar (GPS)».",
             )
@@ -338,59 +419,44 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
             ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        val config = Configuration.getInstance()
-                        config.load(
-                            ctx.applicationContext,
-                            android.preference.PreferenceManager.getDefaultSharedPreferences(ctx.applicationContext),
-                        )
-                        config.userAgentValue = USER_AGENT_MAPA
+                    factory = {
+                        (mapView.parent as? ViewGroup)?.removeView(mapView)
 
-                        val map = MapView(ctx).apply {
-                            setTileSource(TileSourceFactory.MAPNIK)
-                            setMultiTouchControls(true)
-                            zoomController.setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT)
-                            setMinZoomLevel(5.0)
-                            setMaxZoomLevel(20.0)
-                            isTilesScaledToDpi = true
-                            controller.setZoom(16.0)
-                            controller.setCenter(
-                                GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG),
-                            )
-                        }
-
-                        val overlay = MapEventsOverlay(object : MapEventsReceiver {
-                            override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
-                                if (seleccionandoActual) {
-                                    alTocarMapa(p.latitude, p.longitude)
-                                    return true
+                        if (estadoMapa.overlayEventos == null) {
+                            val overlay = MapEventsOverlay(object : MapEventsReceiver {
+                                override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+                                    if (seleccionandoActual) {
+                                        alTocarMapa(p.latitude, p.longitude)
+                                        return true
+                                    }
+                                    return false
                                 }
-                                return false
-                            }
 
-                            override fun longPressHelper(p: GeoPoint): Boolean = false
-                        })
-                        map.overlays.add(overlay)
-                        estadoMapa.overlayEventos = overlay
-
-                        val edificio = Marker(map).apply {
-                            position = GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG)
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                            title = "La Mar 2020 — Aquí estás"
-                            snippet = "Edificio La Mar 2020 · Punta Hermosa"
-                            icon = pinDrawable(ctx, 0xFF1F4FD8.toInt())
-                            setOnMarkerClickListener { marker, _ ->
-                                marker.showInfoWindow()
-                                true
-                            }
+                                override fun longPressHelper(p: GeoPoint): Boolean = false
+                            })
+                            mapView.overlays.add(overlay)
+                            estadoMapa.overlayEventos = overlay
                         }
-                        map.overlays.add(edificio)
-                        estadoMapa.marcadorEdificio = edificio
-                        estadoMapa.mapView = map
-                        map
+
+                        if (estadoMapa.marcadorEdificio == null) {
+                            val edificio = Marker(mapView).apply {
+                                position = GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG)
+                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                title = "La Mar 2020 — Aquí estás"
+                                snippet = "Edificio La Mar 2020 · Punta Hermosa"
+                                icon = crearPinMarcador(mapView.context, colorEdificio, escala = 1.28f)
+                                setOnMarkerClickListener { marker, _ ->
+                                    marker.showInfoWindow()
+                                    true
+                                }
+                            }
+                            mapView.overlays.add(edificio)
+                            estadoMapa.marcadorEdificio = edificio
+                        }
+
+                        mapView
                     },
                     update = { map ->
-                        estadoMapa.mapView = map
                         val clave = filtrados.joinToString("|") {
                             "${it.id},${it.latitud},${it.longitud},${it.rubro}"
                         }
@@ -402,10 +468,10 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                                 val lng = local.longitud ?: return@mapNotNull null
                                 Marker(map).apply {
                                     position = GeoPoint(lat, lng)
-                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                                     title = local.nombre
                                     snippet = "${local.categoria} · ${etiquetaRubro(local.rubro)}"
-                                    icon = pinDrawable(map.context, colorRubro(local.rubro))
+                                    icon = crearPinMarcador(map.context, colorRubro(local.rubro))
                                     setOnMarkerClickListener { _, _ ->
                                         detalleId = local.id
                                         true
@@ -418,6 +484,35 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                         }
                     },
                 )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BotonMapa(
+                        texto = "+",
+                        onClick = { mapView.controller.zoomIn() },
+                        modifier = Modifier.size(42.dp),
+                    )
+                    BotonMapa(
+                        texto = "−",
+                        onClick = { mapView.controller.zoomOut() },
+                        modifier = Modifier.size(42.dp),
+                    )
+                    BotonMapa(
+                        texto = "Centrar",
+                        onClick = {
+                            mapView.controller.animateTo(
+                                GeoPoint(Catalogos.EDIFICIO_LAT, Catalogos.EDIFICIO_LNG),
+                                16.0,
+                                450L,
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -465,7 +560,9 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
 
         if (filtrados.isEmpty()) {
             item {
-                AppCard { EmptyState("No hay locales comerciales para este rubro.") }
+                AppCard {
+                    EmptyState("No hay locales comerciales para este rubro.", icono = Icons.Rounded.Explore)
+                }
             }
         } else {
             items(filtrados, key = { it.id }) { local ->
@@ -737,6 +834,33 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                 },
             )
         }
+    }
+}
+
+/** Botón flotante blanco (zoom +, − y Centrar) sobre el mapa. */
+@Composable
+private fun BotonMapa(
+    texto: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .shadow(3.dp, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .background(Color.White)
+            .border(1.dp, Borde, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.labelLarge,
+            color = TextoPrincipal,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }
 

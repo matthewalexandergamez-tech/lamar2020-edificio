@@ -14,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -164,7 +164,7 @@ fun AdminFab(
         contentColor = Color.White,
         shape = RoundedCornerShape(18.dp),
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
         text = {
             Text(
                 text = texto,

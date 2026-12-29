@@ -18,7 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -155,6 +158,7 @@ private fun LavanderiaContenido(data: AppData, sesion: Usuario, viewModel: Condo
         item {
             ScreenHeader(
                 titulo = "Medidores y consumos",
+                icono = Icons.Rounded.MonetizationOn,
                 subtitulo = "Monedas de lavandería · corte mensual del 13 del mes anterior al 12 del mes actual.",
             )
         }
@@ -344,7 +348,14 @@ private fun LavanderiaContenido(data: AppData, sesion: Usuario, viewModel: Condo
         }
 
         if (monedasCorte.isEmpty()) {
-            item { AppCard { EmptyState("Sin monedas registradas en este periodo de corte.") } }
+            item {
+                AppCard {
+                    EmptyState(
+                        "Sin monedas registradas en este periodo de corte.",
+                        icono = Icons.Rounded.MonetizationOn,
+                    )
+                }
+            }
         }
 
         val tituloHistorial = if (sesion.rol == Rol.PROPIETARIO) {
@@ -457,6 +468,7 @@ private fun MedidoresContenido(data: AppData, sesion: Usuario, viewModel: Condom
         item {
             ScreenHeader(
                 titulo = "Medidores y consumos",
+                icono = Icons.Rounded.Speed,
                 subtitulo = when {
                     puedeRegistrar -> "Registra lecturas con foto por periodo. Administración contrasta, fija costo y publica."
                     puedePublicar -> "Solo lectura de lecturas y fotos. Como administración fijas costos, publicas y " +
@@ -520,7 +532,7 @@ private fun MedidoresContenido(data: AppData, sesion: Usuario, viewModel: Condom
                             )
                             Spacer(Modifier.size(8.dp))
                             IconButton(onClick = { foto = null }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Quitar foto")
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar foto")
                             }
                         }
                     }
@@ -561,7 +573,11 @@ private fun MedidoresContenido(data: AppData, sesion: Usuario, viewModel: Condom
         }
 
         if (medidores.isEmpty()) {
-            item { AppCard { EmptyState("Sin lecturas registradas.") } }
+            item {
+                AppCard {
+                    EmptyState("Sin lecturas registradas.", icono = Icons.Rounded.WaterDrop)
+                }
+            }
         }
 
         items(medidores, key = { it.id }) { medidor ->

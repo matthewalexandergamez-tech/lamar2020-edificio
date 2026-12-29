@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ fun ReglamentoScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         item {
             ScreenHeader(
                 titulo = "Reglamento y políticas de convivencia",
+                icono = Icons.Rounded.Gavel,
                 subtitulo = "Secciones y artículos vigentes del edificio. Solo conserjería puede agregar, editar o eliminar artículos.",
             )
         }
@@ -132,7 +135,11 @@ fun ReglamentoScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         }
 
         if (articulos.isEmpty()) {
-            item { AppCard { EmptyState("Aún no hay artículos registrados.") } }
+            item {
+                AppCard {
+                    EmptyState("Aún no hay artículos registrados.", icono = Icons.Rounded.Gavel)
+                }
+            }
         }
 
         secciones.forEach { (nombreSeccion, lista) ->

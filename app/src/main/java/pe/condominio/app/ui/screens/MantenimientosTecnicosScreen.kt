@@ -15,7 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.rounded.BuildCircle
+import androidx.compose.material.icons.rounded.FireExtinguisher
+import androidx.compose.material.icons.rounded.Pool
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,6 +119,7 @@ fun MantenimientosTecnicosScreen(
             item {
                 ScreenHeader(
                     titulo = "Mantenimientos técnicos",
+                    icono = Icons.Rounded.BuildCircle,
                     subtitulo = if (puedeRegistrar) {
                         "Registra visitas técnicas por servicio. El contador mensual queda disponible para el reporte a administración."
                     } else {
@@ -179,7 +183,12 @@ fun MantenimientosTecnicosScreen(
                         detalle = if (puedeRegistrar) "Toca para registrar una visita técnica" else "Solo lectura",
                         estado = totalMes.toString(),
                         estadoTipo = if (totalMes > 0) EstadoPill.OK else EstadoPill.NEUTRAL,
-                        icono = Icons.Filled.Build,
+                        icono = when {
+                            servicio.categoria.contains("Piscina") -> Icons.Rounded.Pool
+                            servicio.categoria.contains("Cámaras") -> Icons.Rounded.Videocam
+                            servicio.categoria.contains("Extintores") -> Icons.Rounded.FireExtinguisher
+                            else -> Icons.Rounded.BuildCircle
+                        },
                         resaltado = servicio.servicio == SERVICIO_EXTINTORES && alerta != null,
                         onClick = {
                             if (puedeRegistrar) abrirFormulario(servicio.servicio)
@@ -211,7 +220,14 @@ fun MantenimientosTecnicosScreen(
             }
 
             if (historial.isEmpty()) {
-                item { AppCard { EmptyState("Aún no hay visitas técnicas registradas.") } }
+                item {
+                    AppCard {
+                        EmptyState(
+                            "Aún no hay visitas técnicas registradas.",
+                            icono = Icons.Rounded.BuildCircle,
+                        )
+                    }
+                }
             } else {
                 items(historial, key = { "hist-${it.id}" }) { item ->
                     val etiqueta = Catalogos.mantenimientosTecnicos

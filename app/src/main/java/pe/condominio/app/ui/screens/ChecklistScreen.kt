@@ -19,9 +19,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -83,7 +83,12 @@ fun ChecklistScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMod
     val context = LocalContext.current
     if (!sesion.rol.puedeVerChecklist()) {
         Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            AppCard { EmptyState("El checklist diario es una herramienta exclusiva de conserjería.") }
+            AppCard {
+                EmptyState(
+                    "El checklist diario es una herramienta exclusiva de conserjería.",
+                    icono = Icons.Rounded.CheckCircle,
+                )
+            }
         }
         return
     }
@@ -120,6 +125,7 @@ fun ChecklistScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMod
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Checklist diario",
+                    icono = Icons.Rounded.CheckCircle,
                     subtitulo = "Turnos Mañana, Tarde y Noche. Toca un turno para marcar tareas, agregar o editar ítems en cualquier momento y descargar el reporte semanal.",
                 )
             }
@@ -196,7 +202,12 @@ fun ChecklistScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMod
 
             if (registros.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Aún no hay turnos de checklist registrados.") }
+                    AppCard {
+                        EmptyState(
+                            "Aún no hay turnos de checklist registrados.",
+                            icono = Icons.Rounded.CheckCircle,
+                        )
+                    }
                 }
             }
 
@@ -212,7 +223,7 @@ fun ChecklistScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMod
                     fecha = registro.cerradoEl?.let { "Cerrado: $it" },
                     estado = registro.estado.label,
                     estadoTipo = if (finalizado) EstadoPill.OK else EstadoPill.PENDIENTE,
-                    icono = Icons.Filled.CheckCircle,
+                    icono = Icons.Rounded.CheckCircle,
                     resaltado = !finalizado,
                     onClick = { detalleId = registro.id },
                 )
@@ -222,7 +233,7 @@ fun ChecklistScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMod
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     FormCard("Plantilla de funciones (solo conserjería)") {
                         if (data.checklistPlantilla.isEmpty()) {
-                            EmptyState("Sin funciones en la plantilla.")
+                            EmptyState("Sin funciones en la plantilla.", icono = Icons.Rounded.CheckCircle)
                         } else {
                             data.checklistPlantilla.forEachIndexed { indice, funcion ->
                                 Text(
@@ -404,7 +415,7 @@ private fun DetalleChecklist(
 
     DetailSeccion("Tareas (${registro.items.size})")
     if (registro.items.isEmpty()) {
-        EmptyState("Sin tareas en este turno. Agrega la primera abajo.")
+        EmptyState("Sin tareas en este turno. Agrega la primera abajo.", icono = Icons.Rounded.CheckCircle)
     }
     registro.items.forEachIndexed { indice, item ->
         val indiceEnEdicion = editandoIndice?.takeIf { it in registro.items.indices }
@@ -486,7 +497,7 @@ private fun DetalleChecklist(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Edit,
+                        imageVector = Icons.Rounded.Edit,
                         contentDescription = "Editar tarea",
                         tint = Primario,
                     )
@@ -503,7 +514,7 @@ private fun DetalleChecklist(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Delete,
+                        imageVector = Icons.Rounded.Delete,
                         contentDescription = "Eliminar tarea",
                         tint = Error,
                     )

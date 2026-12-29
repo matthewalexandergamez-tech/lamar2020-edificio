@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,7 +88,11 @@ fun AppCard(
 }
 
 @Composable
-fun ScreenHeader(titulo: String, subtitulo: String? = null) {
+fun ScreenHeader(
+    titulo: String,
+    subtitulo: String? = null,
+    icono: ImageVector? = null,
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -96,20 +100,42 @@ fun ScreenHeader(titulo: String, subtitulo: String? = null) {
             .background(Brush.horizontalGradient(listOf(DegradadoInicio, DegradadoFin)))
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = titulo,
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
-            if (!subtitulo.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icono != null) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icono,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitulo,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.84f),
+                    text = titulo,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
                 )
+                if (!subtitulo.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = subtitulo,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.84f),
+                    )
+                }
             }
         }
     }
@@ -134,7 +160,7 @@ fun KpiCard(
     titulo: String,
     valor: Int,
     modifier: Modifier = Modifier,
-    icono: ImageVector = Icons.Filled.Info,
+    icono: ImageVector = Icons.Rounded.Info,
     acento: Color = Primario,
 ) {
     AppCard(modifier = modifier) {
@@ -445,7 +471,7 @@ fun SelectorField(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
+                    imageVector = Icons.Rounded.ArrowDropDown,
                     contentDescription = "Desplegable",
                     tint = TextoSecundario,
                 )
@@ -472,7 +498,7 @@ fun SelectorField(
 @Composable
 fun EmptyState(
     texto: String,
-    icono: ImageVector = Icons.Filled.Info,
+    icono: ImageVector = Icons.Rounded.Info,
 ) {
     Column(
         modifier = Modifier

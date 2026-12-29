@@ -16,8 +16,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -110,6 +110,7 @@ fun DanosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) 
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Daños y reparaciones",
+                    icono = Icons.Rounded.Lightbulb,
                     subtitulo = if (puedeReportar) {
                         "Reporta luminarias dañadas u objetos averiados con foto obligatoria, ubicación exacta y descripción. " +
                             "Administración marca REPARADO y pasa al histórico."
@@ -141,7 +142,12 @@ fun DanosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) 
 
             if (reportados.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("No hay daños reportados pendientes de reparación.") }
+                    AppCard {
+                        EmptyState(
+                            "No hay daños reportados pendientes de reparación.",
+                            icono = Icons.Rounded.Lightbulb,
+                        )
+                    }
                 }
             } else {
                 itemsIndexed(reportados, key = { _, d -> "rep-${d.id}" }) { _, dano ->
@@ -153,7 +159,7 @@ fun DanosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) 
                         estado = dano.estado.label,
                         estadoTipo = EstadoPill.CANCELADO,
                         fotoArchivo = dano.foto?.archivo,
-                        icono = Icons.Filled.Warning,
+                        icono = Icons.Rounded.Lightbulb,
                         resaltado = true,
                         onClick = { detalleId = dano.id },
                     )
@@ -172,7 +178,12 @@ fun DanosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) 
 
             if (reparados.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Aún no hay reparaciones en el histórico.") }
+                    AppCard {
+                        EmptyState(
+                            "Aún no hay reparaciones en el histórico.",
+                            icono = Icons.Rounded.Lightbulb,
+                        )
+                    }
                 }
             } else {
                 itemsIndexed(reparados, key = { _, d -> "hist-${d.id}" }) { _, dano ->
@@ -184,7 +195,7 @@ fun DanosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) 
                         estado = dano.estado.label,
                         estadoTipo = EstadoPill.OK,
                         fotoArchivo = dano.foto?.archivo,
-                        icono = Icons.Filled.Warning,
+                        icono = Icons.Rounded.Lightbulb,
                         onClick = { detalleId = dano.id },
                     )
                 }
@@ -251,7 +262,7 @@ fun DanosScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel) 
                     )
                     Spacer(Modifier.size(8.dp))
                     IconButton(onClick = { foto = null }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Quitar foto")
+                        Icon(Icons.Rounded.Close, contentDescription = "Quitar foto")
                     }
                 }
             }

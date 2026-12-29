@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,6 +95,7 @@ fun TelefonosEmergenciaScreen(data: AppData, sesion: Usuario, viewModel: Condomi
         item {
             ScreenHeader(
                 titulo = "Teléfonos de emergencia",
+                icono = Icons.Rounded.Emergency,
                 subtitulo = "Comisaría de Punta Hermosa, Serenazgo, Bomberos, Ambulancia/SAMU, Luz del Sur, Sedapal y contactos internos. " +
                     "Toca Llamar para abrir el marcador del teléfono.",
             )
@@ -165,7 +168,14 @@ fun TelefonosEmergenciaScreen(data: AppData, sesion: Usuario, viewModel: Condomi
         }
 
         if (telefonos.isEmpty()) {
-            item { AppCard { EmptyState("Aún no hay teléfonos de emergencia registrados.") } }
+            item {
+                AppCard {
+                    EmptyState(
+                        "Aún no hay teléfonos de emergencia registrados.",
+                        icono = Icons.Rounded.Emergency,
+                    )
+                }
+            }
         }
 
         categorias.forEach { nombreCategoria ->

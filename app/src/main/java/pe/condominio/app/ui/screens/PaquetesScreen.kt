@@ -19,8 +19,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -127,6 +128,7 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Paquetes y correspondencia",
+                    icono = Icons.Rounded.Inventory2,
                     subtitulo = when (sesion.rol) {
                         Rol.PROPIETARIO, Rol.INQUILINO ->
                             "Últimos 20 envíos de tu departamento. Toca una tarjeta para ver el detalle, confirmar la recepción e indicar quién recogerá tu paquete."
@@ -140,7 +142,7 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
 
             if (paquetes.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AppCard { EmptyState("Sin paquetes.") }
+                    AppCard { EmptyState("Sin paquetes.", icono = Icons.Rounded.Inventory2) }
                 }
             }
 
@@ -163,7 +165,11 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                     estado = if (alertaPerecible) "PERECIBLE" else estadoTexto,
                     estadoTipo = if (alertaPerecible) EstadoPill.CANCELADO else estadoTipo,
                     fotoArchivo = paquete.foto?.archivo,
-                    icono = Icons.Filled.Email,
+                    icono = if (paquete.tipo == TipoPaquete.CORRESPONDENCIA) {
+                        Icons.Rounded.Mail
+                    } else {
+                        Icons.Rounded.Inventory2
+                    },
                     resaltado = alertaPerecible,
                     onClick = { detalleId = paquete.id },
                 )
@@ -274,7 +280,7 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
                     )
                     Spacer(Modifier.size(8.dp))
                     IconButton(onClick = { foto = null }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Quitar foto")
+                        Icon(Icons.Rounded.Close, contentDescription = "Quitar foto")
                     }
                 }
             }

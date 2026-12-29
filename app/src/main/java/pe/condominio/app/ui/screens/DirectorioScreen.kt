@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,6 +86,7 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         item {
             ScreenHeader(
                 titulo = "Directorio y servicios",
+                icono = Icons.Rounded.Storefront,
                 subtitulo = "Locales y delivery para llamar o escribir; servicios del hogar coordinados por conserjería.",
             )
         }
@@ -231,7 +234,11 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         }
 
         if (contactos.isEmpty()) {
-            item { AppCard { EmptyState("Sin contactos en esta sección.") } }
+            item {
+                AppCard {
+                    EmptyState("Sin contactos en esta sección.", icono = Icons.Rounded.Storefront)
+                }
+            }
         }
 
         items(contactos, key = { it.id }) { item ->

@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.BuildCircle
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pool
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +71,12 @@ fun MantenimientosScreen(viewModel: CondominioViewModel, sesion: Usuario) {
     val context = LocalContext.current
     if (!sesion.rol.puedeVerMantenimientos()) {
         Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            AppCard { EmptyState("Módulo privado del conserje.") }
+            AppCard {
+                EmptyState(
+                    "Módulo privado del conserje.",
+                    icono = Icons.Rounded.NotificationsActive,
+                )
+            }
         }
         return
     }
@@ -155,6 +162,7 @@ fun MantenimientosScreen(viewModel: CondominioViewModel, sesion: Usuario) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
                     titulo = "Mantenimientos y alarmas",
+                    icono = Icons.Rounded.NotificationsActive,
                     subtitulo = "Cronograma preventivo del edificio y alarmas rápidas para llave de paso de agua o cisterna. " +
                         "Todo es privado del conserje y las alertas suenan en este teléfono.",
                 )
@@ -219,6 +227,7 @@ fun MantenimientosScreen(viewModel: CondominioViewModel, sesion: Usuario) {
                         EmptyState(
                             "Sin equipos programados. Agrega piscina (15 días verano / 30 invierno), " +
                                 "bombas de agua (anual) u otro equipo.",
+                            icono = Icons.Rounded.BuildCircle,
                         )
                     }
                 }
@@ -233,7 +242,11 @@ fun MantenimientosScreen(viewModel: CondominioViewModel, sesion: Usuario) {
                     fecha = "Próximo: ${m.proximoServicio.ifBlank { "—" }}",
                     estado = if (vencido) "Vencido" else "Vigente",
                     estadoTipo = if (vencido) EstadoPill.CANCELADO else EstadoPill.OK,
-                    icono = Icons.Filled.Warning,
+                    icono = when (m.tipo) {
+                        TipoMantenimiento.PISCINA -> Icons.Rounded.Pool
+                        TipoMantenimiento.BOMBAS_AGUA -> Icons.Rounded.WaterDrop
+                        TipoMantenimiento.OTRO -> Icons.Rounded.BuildCircle
+                    },
                     resaltado = vencido,
                     onClick = { detalleMantenimientoId = m.id },
                 )
@@ -265,7 +278,10 @@ fun MantenimientosScreen(viewModel: CondominioViewModel, sesion: Usuario) {
             if (alarmas.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     AppCard {
-                        EmptyState("Sin alarmas rápidas. Usa + Alarma para programar un recordatorio en X días u horas.")
+                        EmptyState(
+                            "Sin alarmas rápidas. Usa + Alarma para programar un recordatorio en X días u horas.",
+                            icono = Icons.Rounded.NotificationsActive,
+                        )
                     }
                 }
             }
@@ -278,7 +294,7 @@ fun MantenimientosScreen(viewModel: CondominioViewModel, sesion: Usuario) {
                     fecha = "Dispara: ${alarma.disparaEl}",
                     estado = if (disparada) "Notificada" else "Programada",
                     estadoTipo = if (disparada) EstadoPill.NEUTRAL else EstadoPill.PENDIENTE,
-                    icono = Icons.Filled.Notifications,
+                    icono = Icons.Rounded.NotificationsActive,
                     resaltado = !disparada,
                     onClick = { detalleAlarmaId = alarma.id },
                 )
