@@ -53,12 +53,12 @@ val AcentoCeleste = Color(0xFF0369A1)
 
 // Estados
 val Exito = Color(0xFF0E8A5F)
-val ExitoFondo = Color(0xFFDFF5EC)
-val ExitoTexto = Color(0xFF0B6E4F)
+val ExitoFondo = Color(0xFFDCFCE7)
+val ExitoTexto = Color(0xFF15803D)
 
 val Pendiente = Color(0xFFB97909)
-val PendienteFondo = Color(0xFFFFF3D6)
-val PendienteTexto = Color(0xFF8A5A00)
+val PendienteFondo = Color(0xFFFEF3C7)
+val PendienteTexto = Color(0xFFB45309)
 
 val Error = Color(0xFFC0392B)
 val ErrorFondo = Color(0xFFFFE1E1)

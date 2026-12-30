@@ -72,8 +72,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -139,6 +141,8 @@ import pe.condominio.app.ui.theme.AzulSuave
 import pe.condominio.app.ui.theme.DegradadoFin
 import pe.condominio.app.ui.theme.DegradadoInicio
 import pe.condominio.app.ui.theme.FondoApp
+import pe.condominio.app.ui.theme.LuminanciaCian
+import pe.condominio.app.ui.theme.LuminanciaIndigo
 import pe.condominio.app.ui.theme.Primario
 import pe.condominio.app.ui.theme.TextoMenu
 import pe.condominio.app.ui.theme.TextoMenuSuave
@@ -321,7 +325,7 @@ fun MainScaffold(
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Primario,
                                 selectedTextColor = Primario,
-                                indicatorColor = AzulSuave,
+                                indicatorColor = AcentoAzulFondo,
                                 unselectedIconColor = TextoSecundario,
                                 unselectedTextColor = TextoSecundario,
                             ),
@@ -350,28 +354,28 @@ fun MainScaffold(
                         .weight(1f)
                         .fillMaxWidth(),
                     enterTransition = {
-                        fadeIn(animationSpec = tween(260)) +
+                        fadeIn(animationSpec = tween(350)) +
                             slideInHorizontally(
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                            ) { ancho -> ancho / 10 }
+                                animationSpec = tween(350, easing = FastOutSlowInEasing),
+                            ) { ancho -> ancho / 8 }
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(180)) +
+                        fadeOut(animationSpec = tween(200)) +
                             slideOutHorizontally(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing),
-                            ) { ancho -> -ancho / 16 }
+                                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                            ) { ancho -> -ancho / 14 }
                     },
                     popEnterTransition = {
-                        fadeIn(animationSpec = tween(260)) +
+                        fadeIn(animationSpec = tween(350)) +
                             slideInHorizontally(
-                                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                            ) { ancho -> -ancho / 10 }
+                                animationSpec = tween(350, easing = FastOutSlowInEasing),
+                            ) { ancho -> -ancho / 8 }
                     },
                     popExitTransition = {
-                        fadeOut(animationSpec = tween(180)) +
+                        fadeOut(animationSpec = tween(200)) +
                             slideOutHorizontally(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing),
-                            ) { ancho -> ancho / 16 }
+                                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                            ) { ancho -> ancho / 14 }
                     },
                 ) {
                 composable(AppDestination.PANEL.route) {
@@ -625,15 +629,16 @@ private fun DrawerContent(
                 AnimatedVisibility(visible = abierto) {
                     Column(modifier = Modifier.padding(bottom = 4.dp)) {
                         destinos.forEach { destino ->
+                            val estaSeleccionado = destino.route == rutaActual
                             NavigationDrawerItem(
                                 label = {
                                     Text(
                                         text = destino.label,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = if (estaSeleccionado) FontWeight.Bold else FontWeight.SemiBold,
                                         fontSize = 14.sp,
                                     )
                                 },
-                                selected = destino.route == rutaActual,
+                                selected = estaSeleccionado,
                                 onClick = { onNavigate(destino) },
                                 icon = {
                                     Icon(
@@ -643,15 +648,36 @@ private fun DrawerContent(
                                     )
                                 },
                                 colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = Primario,
+                                    selectedContainerColor = Color.Transparent,
                                     selectedTextColor = Color.White,
                                     selectedIconColor = Color.White,
                                     unselectedContainerColor = Color.Transparent,
                                     unselectedTextColor = TextoMenu,
                                     unselectedIconColor = TextoMenuSuave,
                                 ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.padding(start = 6.dp, top = 1.dp, bottom = 1.dp),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp)
+                                    .then(
+                                        if (estaSeleccionado) {
+                                            Modifier.drawBehind {
+                                                drawRoundRect(
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(
+                                                            LuminanciaCian.copy(alpha = 0.36f),
+                                                            LuminanciaIndigo.copy(alpha = 0.30f),
+                                                        ),
+                                                    ),
+                                                    cornerRadius = CornerRadius(
+                                                        size.height / 2f,
+                                                        size.height / 2f,
+                                                    ),
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                             )
                         }
                     }

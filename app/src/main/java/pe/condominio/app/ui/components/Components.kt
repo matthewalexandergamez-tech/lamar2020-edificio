@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,8 +24,6 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -32,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,12 +48,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.ui.theme.AdminFondo
 import pe.condominio.app.ui.theme.AzulSuave
 import pe.condominio.app.ui.theme.DegradadoFin
 import pe.condominio.app.ui.theme.DegradadoInicio
 import pe.condominio.app.ui.theme.AdminTexto
+import pe.condominio.app.ui.theme.AcentoAmbar
+import pe.condominio.app.ui.theme.AcentoAmbarFondo
+import pe.condominio.app.ui.theme.AcentoAzul
+import pe.condominio.app.ui.theme.AcentoAzulFondo
+import pe.condominio.app.ui.theme.AcentoCeleste
+import pe.condominio.app.ui.theme.AcentoCelesteFondo
+import pe.condominio.app.ui.theme.AcentoRosa
+import pe.condominio.app.ui.theme.AcentoRosaFondo
+import pe.condominio.app.ui.theme.AcentoVerde
+import pe.condominio.app.ui.theme.AcentoVerdeFondo
+import pe.condominio.app.ui.theme.AcentoVioleta
+import pe.condominio.app.ui.theme.AcentoVioletaFondo
 import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.ConserjeFondo
 import pe.condominio.app.ui.theme.ConserjeTexto
@@ -78,16 +91,33 @@ import pe.condominio.app.ui.theme.TextoSecundario
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Borde.copy(alpha = 0.7f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp, pressedElevation = 4.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), content = content)
+    val shape = RoundedCornerShape(20.dp)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = Color.White,
+            contentColor = TextoPrincipal,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp,
+        ) {
+            Column(modifier = Modifier.padding(16.dp), content = content)
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = Color.White,
+            contentColor = TextoPrincipal,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp,
+        ) {
+            Column(modifier = Modifier.padding(16.dp), content = content)
+        }
     }
 }
 
@@ -121,20 +151,13 @@ fun ScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icono != null) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icono,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
+                DuotoneIconBadge(
+                    icono = icono,
+                    primaryColor = Color.White,
+                    containerColor = Color.White.copy(alpha = 0.16f),
+                    tamano = 46.dp,
+                    iconTamano = 26.dp,
+                )
                 Spacer(Modifier.width(12.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -285,6 +308,138 @@ fun RoleBadge(rolKey: String) {
         else -> SistemaFondo to SistemaTexto
     }
     PillBase(texto = clave, fondo = fondo, colorTexto = colorTexto)
+}
+
+/** Insignia cuadrada con degradado duotono suave para íconos de cabecera y accesos. */
+@Composable
+fun DuotoneIconBadge(
+    icono: ImageVector,
+    modifier: Modifier = Modifier,
+    primaryColor: Color = Primario,
+    containerColor: Color = AzulSuave,
+    tamano: Dp = 44.dp,
+    iconTamano: Dp = 22.dp,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .size(tamano)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        containerColor,
+                        primaryColor.copy(alpha = 0.16f),
+                    ),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icono,
+            contentDescription = null,
+            tint = primaryColor,
+            modifier = Modifier.size(iconTamano),
+        )
+    }
+}
+
+/** Avatar circular de 48.dp con degradado suave e iniciales (o ícono opcional). */
+@Composable
+fun AvatarIniciales(
+    texto: String = "",
+    icono: ImageVector? = null,
+    tamano: Dp = 48.dp,
+    acento: Color = Primario,
+    modifier: Modifier = Modifier,
+) {
+    val iniciales = remember(texto) {
+        val partes = texto.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        when {
+            partes.isEmpty() -> "?"
+            partes.size == 1 -> partes.first().take(2).uppercase()
+            else -> (partes.first().take(1) + partes.last().take(1)).uppercase()
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(tamano)
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        acento.copy(alpha = 0.22f),
+                        acento.copy(alpha = 0.06f),
+                    ),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icono != null) {
+            Icon(
+                imageVector = icono,
+                contentDescription = null,
+                tint = acento,
+                modifier = Modifier.size(tamano * 0.48f),
+            )
+        } else {
+            Text(
+                text = iniciales,
+                color = acento,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** Chip pastel para rubros y categorías, sin bordes marcados. */
+@Composable
+fun ChipEtiqueta(
+    texto: String,
+    modifier: Modifier = Modifier,
+    seleccionado: Boolean = false,
+) {
+    val paletas = listOf(
+        AcentoAzulFondo to AcentoAzul,
+        AcentoVerdeFondo to AcentoVerde,
+        AcentoAmbarFondo to AcentoAmbar,
+        AcentoRosaFondo to AcentoRosa,
+        AcentoVioletaFondo to AcentoVioleta,
+        AcentoCelesteFondo to AcentoCeleste,
+    )
+    val (fondo, colorTexto) = if (seleccionado) {
+        AcentoAmbarFondo to AcentoAmbar
+    } else {
+        paletas[(texto.hashCode() and Int.MAX_VALUE) % paletas.size]
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(fondo)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = texto,
+            color = colorTexto,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Píldora de estado con colores suaves personalizados. */
+@Composable
+fun PildoraSuave(
+    texto: String,
+    fondo: Color,
+    colorTexto: Color,
+    modifier: Modifier = Modifier,
+) {
+    PillBase(texto = texto, fondo = fondo, colorTexto = colorTexto, modifier = modifier)
 }
 
 @Composable

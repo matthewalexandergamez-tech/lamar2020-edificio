@@ -11,11 +11,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,9 +33,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.Catalogos
@@ -41,6 +54,7 @@ import pe.condominio.app.domain.solicitudesVisibles
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
+import pe.condominio.app.ui.components.ChipEtiqueta
 import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.FormCard
 import pe.condominio.app.ui.components.PrimaryButton
@@ -243,19 +257,46 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
 
         items(contactos, key = { it.id }) { item ->
             AppCard {
-                Text(
-                    text = item.nombre,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextoPrincipal,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = item.categoria,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextoSecundario,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.nombre,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextoPrincipal,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ChipEtiqueta(texto = item.categoria)
+                    }
+                    if (puedeGestionar) {
+                        IconButton(
+                            onClick = {
+                                viewModel.eliminarDirectorio(item.id) { ok ->
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Contacto eliminado" else "No se pudo eliminar",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Eliminar contacto",
+                                tint = TextoSecundario,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
                 if (item.direccion.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "📍 ${item.direccion}",
                         style = MaterialTheme.typography.bodySmall,
@@ -263,6 +304,7 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                     )
                 }
                 if (item.notas.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = item.notas,
                         style = MaterialTheme.typography.bodySmall,
@@ -271,22 +313,14 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                 }
 
                 if (item.tipo == TipoDirectorio.LOCAL_DELIVERY) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallPrimaryButton(
-                            texto = "📞 Llamar",
-                            onClick = {
-                                val numero = soloDigitos(item.telefono)
-                                if (numero.isBlank()) {
-                                    Toast.makeText(context, "Sin teléfono registrado", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    abrirIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$numero")))
-                                }
-                            },
-                            enabled = item.telefono.isNotBlank(),
-                        )
-                        SmallSecondaryButton(
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        BotonDirectorio(
                             texto = "WhatsApp",
+                            icono = Icons.Rounded.Chat,
                             onClick = {
                                 val numero = soloDigitos(item.whatsapp).ifBlank { soloDigitos(item.telefono) }
                                 if (numero.isBlank()) {
@@ -299,6 +333,25 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                                 }
                             },
                             enabled = item.whatsapp.isNotBlank() || item.telefono.isNotBlank(),
+                            containerColor = Color(0xFF16A34A),
+                            contentColor = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        BotonDirectorio(
+                            texto = "Llamar",
+                            icono = Icons.Rounded.Call,
+                            onClick = {
+                                val numero = soloDigitos(item.telefono)
+                                if (numero.isBlank()) {
+                                    Toast.makeText(context, "Sin teléfono registrado", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    abrirIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$numero")))
+                                }
+                            },
+                            enabled = item.telefono.isNotBlank(),
+                            containerColor = Color(0xFFEFF6FF),
+                            contentColor = Color(0xFF1D4ED8),
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 } else {
@@ -346,22 +399,6 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                         }
                     }
                 }
-
-                if (puedeGestionar) {
-                    Spacer(Modifier.height(8.dp))
-                    SmallSecondaryButton(
-                        texto = "Eliminar contacto",
-                        onClick = {
-                            viewModel.eliminarDirectorio(item.id) { ok ->
-                                Toast.makeText(
-                                    context,
-                                    if (ok) "Contacto eliminado" else "No se pudo eliminar",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                    )
-                }
             }
         }
 
@@ -383,6 +420,51 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BotonDirectorio(
+    texto: String,
+    icono: ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = containerColor.copy(alpha = 0.38f),
+            disabledContentColor = contentColor.copy(alpha = 0.6f),
+        ),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 0.dp,
+            hoveredElevation = 0.dp,
+            disabledElevation = 0.dp,
+        ),
+    ) {
+        Icon(
+            imageVector = icono,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

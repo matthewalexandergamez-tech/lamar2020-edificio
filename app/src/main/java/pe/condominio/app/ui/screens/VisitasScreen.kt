@@ -3,6 +3,7 @@ package pe.condominio.app.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,9 +29,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.EstadoAcceso
@@ -50,19 +53,21 @@ import pe.condominio.app.domain.visitasVisibles
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AdminFab
 import pe.condominio.app.ui.components.AdminFormSheet
-import pe.condominio.app.ui.components.AdminGridCard
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
+import pe.condominio.app.ui.components.AvatarIniciales
 import pe.condominio.app.ui.components.DetailPagerSheet
 import pe.condominio.app.ui.components.DetailRow
 import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.DetailTitulo
 import pe.condominio.app.ui.components.EmptyState
+import pe.condominio.app.ui.components.FotoBanner
 import pe.condominio.app.ui.components.FotoPickerButtons
 import pe.condominio.app.ui.components.FotoThumb
 import pe.condominio.app.ui.components.FotosConQuitar
 import pe.condominio.app.ui.components.GlassFilterChip
 import pe.condominio.app.ui.components.LightboxDialog
+import pe.condominio.app.ui.components.PildoraSuave
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
@@ -71,8 +76,12 @@ import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.WhatsAppButton
 import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.AcentoAzul
+import pe.condominio.app.ui.theme.AcentoCeleste
+import pe.condominio.app.ui.theme.AcentoAmbar
 import pe.condominio.app.ui.theme.LuminanciaAmbar
 import pe.condominio.app.ui.theme.Primario
+import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
 import pe.condominio.app.util.WhatsApp
@@ -219,11 +228,11 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(1),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
@@ -289,28 +298,8 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
             }
 
             itemsIndexed(visitas, key = { _, visita -> visita.id }) { _, visita ->
-                AdminGridCard(
-                    titulo = visita.visitante,
-                    subtitulo = "Depto. ${visita.depto} · ${visita.tipo.label}",
-                    detalle = visita.motivo.takeIf { it.isNotBlank() },
-                    fecha = when {
-                        visita.estado == EstadoAcceso.PROGRAMADO && visita.programadoPara.isNotBlank() ->
-                            "Programado: ${visita.programadoPara}"
-                        visita.horaIngreso.isNotBlank() -> "Ingreso: ${visita.horaIngreso}"
-                        else -> visita.fecha
-                    },
-                    estado = if (visita.estado == EstadoAcceso.PROGRAMADO) {
-                        "Esperado / Programado"
-                    } else {
-                        visita.estado.label
-                    },
-                    fotoArchivo = null,
-                    icono = if (visita.estado == EstadoAcceso.PROGRAMADO) {
-                        Icons.Rounded.HowToReg
-                    } else {
-                        Icons.Rounded.Badge
-                    },
-                    resaltado = visita.estado == EstadoAcceso.PROGRAMADO,
+                VisitaCard(
+                    visita = visita,
                     onClick = { detalleId = visita.id },
                 )
             }
@@ -612,6 +601,107 @@ fun VisitasScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewModel
 
     lightbox?.let { archivo ->
         LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
+    }
+}
+
+@Composable
+private fun VisitaCard(
+    visita: Visita,
+    onClick: () -> Unit,
+) {
+    val estadoTexto: String
+    val fondoEstado: Color
+    val colorEstado: Color
+    when (visita.estado) {
+        EstadoAcceso.RETIRADO -> {
+            estadoTexto = "Retirado"
+            fondoEstado = Color(0xFFDCFCE7)
+            colorEstado = Color(0xFF15803D)
+        }
+        EstadoAcceso.EN_EDIFICIO -> {
+            estadoTexto = "En edificio"
+            fondoEstado = Color(0xFFFEF3C7)
+            colorEstado = Color(0xFFB45309)
+        }
+        EstadoAcceso.PROGRAMADO -> {
+            estadoTexto = "Programado"
+            fondoEstado = Color(0xFFDBEAFE)
+            colorEstado = Color(0xFF1D4ED8)
+        }
+    }
+    val fecha = when {
+        visita.estado == EstadoAcceso.PROGRAMADO && visita.programadoPara.isNotBlank() ->
+            "Programado: ${visita.programadoPara}"
+        visita.horaIngreso.isNotBlank() -> "Ingreso: ${visita.horaIngreso}"
+        else -> visita.fecha
+    }
+    val foto = visita.fotoDocumento?.archivo?.takeIf { it.isNotBlank() }
+    val acento = when (visita.estado) {
+        EstadoAcceso.RETIRADO -> AcentoAzul
+        EstadoAcceso.EN_EDIFICIO -> AcentoAmbar
+        EstadoAcceso.PROGRAMADO -> AcentoCeleste
+    }
+
+    AppCard(onClick = onClick) {
+        if (foto != null) {
+            FotoBanner(archivo = foto, onClick = onClick)
+            Spacer(Modifier.height(12.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AvatarIniciales(
+                texto = visita.visitante,
+                tamano = 48.dp,
+                acento = acento,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = visita.visitante,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Depto. ${visita.depto} · ${visita.tipo.label}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (visita.motivo.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = visita.motivo,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = fecha,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextoSecundario,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            PildoraSuave(texto = estadoTexto, fondo = fondoEstado, colorTexto = colorEstado)
+        }
     }
 }
 

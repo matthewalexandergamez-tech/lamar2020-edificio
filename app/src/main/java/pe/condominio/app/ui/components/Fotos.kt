@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +60,44 @@ fun FotoThumb(
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Foto de incidencia",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = "Foto no disponible",
+                tint = TextoSecundario,
+            )
+        }
+    }
+}
+
+/** Foto real de tarjeta: ancho completo, 120.dp de alto y esquinas de 14.dp. */
+@Composable
+fun FotoBanner(
+    archivo: String,
+    modifier: Modifier = Modifier,
+    altura: Dp = 120.dp,
+    onClick: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val bitmap = remember(archivo) { PhotoManager.cargarMiniatura(context, archivo) }
+    val shape = RoundedCornerShape(14.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(altura)
+            .clip(shape)
+            .background(AzulSuave)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Foto del registro",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )

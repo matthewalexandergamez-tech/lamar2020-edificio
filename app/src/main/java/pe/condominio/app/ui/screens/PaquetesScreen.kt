@@ -34,8 +34,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.CondicionPaquete
@@ -56,18 +58,19 @@ import pe.condominio.app.domain.ultimas20
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AdminFab
 import pe.condominio.app.ui.components.AdminFormSheet
-import pe.condominio.app.ui.components.AdminGridCard
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
+import pe.condominio.app.ui.components.AvatarIniciales
 import pe.condominio.app.ui.components.DetailPagerSheet
 import pe.condominio.app.ui.components.DetailRow
 import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.DetailTitulo
 import pe.condominio.app.ui.components.EmptyState
-import pe.condominio.app.ui.components.EstadoPill
+import pe.condominio.app.ui.components.FotoBanner
 import pe.condominio.app.ui.components.FotoPickerButtons
 import pe.condominio.app.ui.components.FotoThumb
 import pe.condominio.app.ui.components.LightboxDialog
+import pe.condominio.app.ui.components.PildoraSuave
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
@@ -76,6 +79,9 @@ import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
 import pe.condominio.app.ui.components.WhatsAppButton
 import pe.condominio.app.ui.components.rememberFotoPicker
+import pe.condominio.app.ui.theme.AcentoAmbar
+import pe.condominio.app.ui.theme.Primario
+import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
 import pe.condominio.app.util.Fechas
 import pe.condominio.app.util.WhatsApp
@@ -148,11 +154,11 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(1),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeader(
@@ -176,30 +182,8 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
             }
 
             itemsIndexed(paquetes, key = { _, paquete -> paquete.id }) { _, paquete ->
-                val (estadoTexto, estadoTipo) = when {
-                    paquete.estado == EstadoPaquete.ENTREGADO -> "Entregado" to EstadoPill.OK
-                    paquete.confirmadoPorResidente -> "Recibido · Confirmado" to EstadoPill.OK
-                    else -> "Recibido" to EstadoPill.PENDIENTE
-                }
-                val perecible = paquete.condicion == CondicionPaquete.PERECIBLE
-                val alertaPerecible = perecible && paquete.estado != EstadoPaquete.ENTREGADO
-                AdminGridCard(
-                    titulo = "Depto. ${paquete.depto}" + if (perecible) " · PERECIBLE" else "",
-                    subtitulo = "${paquete.tipo.label} · ${paquete.destinatario.ifBlank { "Sin destinatario" }}",
-                    detalle = buildString {
-                        if (paquete.personaRecoge.isNotBlank()) append("Recoge: ${paquete.personaRecoge} · ")
-                        append(paquete.remitente)
-                    },
-                    fecha = paquete.fecha,
-                    estado = if (alertaPerecible) "PERECIBLE" else estadoTexto,
-                    estadoTipo = if (alertaPerecible) EstadoPill.CANCELADO else estadoTipo,
-                    fotoArchivo = paquete.foto?.archivo,
-                    icono = if (paquete.tipo == TipoPaquete.CORRESPONDENCIA) {
-                        Icons.Rounded.Mail
-                    } else {
-                        Icons.Rounded.Inventory2
-                    },
-                    resaltado = alertaPerecible,
+                PaqueteCard(
+                    paquete = paquete,
                     onClick = { detalleId = paquete.id },
                 )
             }
@@ -422,6 +406,90 @@ fun PaquetesScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMode
 
     lightbox?.let { archivo ->
         LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
+    }
+}
+
+@Composable
+private fun PaqueteCard(
+    paquete: Paquete,
+    onClick: () -> Unit,
+) {
+    val perecible = paquete.condicion == CondicionPaquete.PERECIBLE
+    val entregado = paquete.estado == EstadoPaquete.ENTREGADO
+    val estadoTexto = when {
+        entregado -> "Entregado"
+        perecible -> "Pendiente · Perecible"
+        else -> "Pendiente"
+    }
+    val fondoEstado = if (entregado) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+    val colorEstado = if (entregado) Color(0xFF15803D) else Color(0xFFB45309)
+    val foto = paquete.foto?.archivo?.takeIf { it.isNotBlank() }
+    val detalle = buildList {
+        if (paquete.confirmadoPorResidente && !entregado) add("Confirmado por residente")
+        if (paquete.personaRecoge.isNotBlank()) add("Recoge: ${paquete.personaRecoge}")
+        if (paquete.remitente.isNotBlank()) add(paquete.remitente)
+    }.joinToString(" · ")
+
+    AppCard(onClick = onClick) {
+        if (foto != null) {
+            FotoBanner(archivo = foto, onClick = onClick)
+            Spacer(Modifier.height(12.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AvatarIniciales(
+                texto = "Depto. ${paquete.depto}",
+                tamano = 48.dp,
+                acento = if (perecible && !entregado) AcentoAmbar else Primario,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Depto. ${paquete.depto}" + if (perecible && !entregado) " · PERECIBLE" else "",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextoPrincipal,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${paquete.tipo.label} · ${paquete.destinatario.ifBlank { "Sin destinatario" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (detalle.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = detalle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSecundario,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = paquete.fecha,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextoSecundario,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            PildoraSuave(texto = estadoTexto, fondo = fondoEstado, colorTexto = colorEstado)
+        }
     }
 }
 
