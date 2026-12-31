@@ -94,15 +94,19 @@ fun LoginScreen(viewModel: CondominioViewModel) {
         }
     }
 
+    fun normalizarIdentificador(entrada: String): String {
+        val limpio = entrada.trim()
+        return if (limpio.contains("@")) limpio else limpio.filter { it.isDigit() } + "@lamar2020.pe"
+    }
     fun intentarLogin() {
         if (!cargando) {
-            viewModel.login(email.trim(), password)
+            viewModel.login(normalizarIdentificador(email), password)
         }
     }
 
     fun intentarRegistro() {
         if (!cargando) {
-            viewModel.registrarPropietario(nombre.trim(), email.trim(), password)
+            viewModel.registrarPropietario(nombre.trim(), normalizarIdentificador(email), password)
         }
     }
 
@@ -182,8 +186,8 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                             email = it
                             viewModel.limpiarErrorLogin()
                         },
-                        label = "Correo",
-                        placeholder = "tu.correo@gmail.com",
+                        label = "Correo o Celular (9 dígitos)",
+                        placeholder = "987654321 o correo@gmail.com",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
@@ -236,7 +240,7 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                         text = if (modoRegistro) {
                             "← Ya tengo cuenta, volver a iniciar sesión"
                         } else {
-                            "Activar mi cuenta de Propietario"
+                            "Activar mi cuenta (Propietario / Inquilino)"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Primario,
@@ -262,3 +266,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
