@@ -92,7 +92,9 @@ import pe.condominio.app.ui.components.DetailRow
 import pe.condominio.app.ui.components.DetailSeccion
 import pe.condominio.app.ui.components.DetailTitulo
 import pe.condominio.app.ui.components.EmptyState
+import pe.condominio.app.ui.components.FotoBanner
 import pe.condominio.app.ui.components.GlassFilterChip
+import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
@@ -103,6 +105,7 @@ import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.PrimarioOscuro
 import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
+import pe.condominio.app.util.CoordenadasGoogle
 import java.util.Locale
 
 private const val RUBRO_TODOS = "TODOS"
@@ -290,6 +293,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
     var notas by rememberSaveable { mutableStateOf("") }
     var latitud by rememberSaveable { mutableStateOf("") }
     var longitud by rememberSaveable { mutableStateOf("") }
+    var coordsGoogle by rememberSaveable { mutableStateOf("") }
 
     val estadoMapa = remember { EstadoMapa() }
     val listState = rememberLazyListState()
@@ -305,6 +309,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         notas = ""
         latitud = String.format(Locale.US, "%.6f", Catalogos.EDIFICIO_LAT)
         longitud = String.format(Locale.US, "%.6f", Catalogos.EDIFICIO_LNG)
+        coordsGoogle = ""
     }
 
     fun abrirNuevo() {
@@ -323,6 +328,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         notas = local.notas
         latitud = local.latitud?.let { String.format(Locale.US, "%.6f", it) }.orEmpty()
         longitud = local.longitud?.let { String.format(Locale.US, "%.6f", it) }.orEmpty()
+        coordsGoogle = ""
         mostrarFormulario = true
     }
 
@@ -330,6 +336,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
     val alTocarMapa by rememberUpdatedState<(Double, Double) -> Unit> { lat, lng ->
         latitud = String.format(Locale.US, "%.6f", lat)
         longitud = String.format(Locale.US, "%.6f", lng)
+        coordsGoogle = ""
         seleccionandoMapa = false
         mostrarFormulario = true
     }
@@ -755,10 +762,33 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                 minLines = 2,
             )
             Spacer(Modifier.height(12.dp))
+            AppTextField(
+                value = coordsGoogle,
+                onValueChange = { valor ->
+                    coordsGoogle = valor
+                    CoordenadasGoogle.parsear(valor)?.let { c ->
+                        latitud = CoordenadasGoogle.formatear(c.latitud)
+                        longitud = CoordenadasGoogle.formatear(c.longitud)
+                    }
+                },
+                label = "Pegar coordenadas de Google Maps",
+                placeholder = "-12.333512, -76.824589 o enlace con @lat,lng",
+            )
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppTextField(
                     value = latitud,
-                    onValueChange = { latitud = it },
+                    onValueChange = { valor ->
+                        val c = CoordenadasGoogle.parsear(valor)
+                        if (c != null && (valor.contains(',') || valor.contains('@') ||
+                                valor.contains("http") || valor.contains(' '))
+                        ) {
+                            latitud = CoordenadasGoogle.formatear(c.latitud)
+                            longitud = CoordenadasGoogle.formatear(c.longitud)
+                        } else {
+                            latitud = valor
+                        }
+                    },
                     label = "Latitud *",
                     placeholder = "-12.333500",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -766,7 +796,17 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                 )
                 AppTextField(
                     value = longitud,
-                    onValueChange = { longitud = it },
+                    onValueChange = { valor ->
+                        val c = CoordenadasGoogle.parsear(valor)
+                        if (c != null && (valor.contains(',') || valor.contains('@') ||
+                                valor.contains("http") || valor.contains(' '))
+                        ) {
+                            latitud = CoordenadasGoogle.formatear(c.latitud)
+                            longitud = CoordenadasGoogle.formatear(c.longitud)
+                        } else {
+                            longitud = valor
+                        }
+                    },
                     label = "Longitud *",
                     placeholder = "-76.824500",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -810,6 +850,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                         rubro = rubroCodigo,
                         latitud = lat,
                         longitud = lng,
+                        foto = existente?.foto,
                     )
                     viewModel.guardarDirectorio(registro) { ok ->
                         if (ok) {
@@ -900,6 +941,15 @@ private fun DetalleLocalComercial(
     onEditar: () -> Unit,
     onEliminar: () -> Unit,
 ) {
+    var fotoAmpliada by remember { mutableStateOf<String?>(null) }
+    local.foto?.let { f ->
+        FotoBanner(
+            archivo = f.archivo,
+            altura = 170.dp,
+            onClick = { fotoAmpliada = f.archivo },
+        )
+        Spacer(Modifier.height(12.dp))
+    }
     DetailTitulo(texto = local.nombre)
     Spacer(Modifier.height(8.dp))
     DetailRow("Rubro", etiquetaRubro(local.rubro))
@@ -945,5 +995,9 @@ private fun DetalleLocalComercial(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
+    }
+
+    fotoAmpliada?.let { archivo ->
+        LightboxDialog(archivo = archivo, onDismiss = { fotoAmpliada = null })
     }
 }

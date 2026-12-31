@@ -550,6 +550,8 @@ data class Directorio(
     val rubro: String = "",
     val latitud: Double? = null,
     val longitud: Double? = null,
+    /** Foto opcional del local (descargada de Storage o recién elegida). */
+    val foto: FotoIncidencia? = null,
 )
 
 @Serializable

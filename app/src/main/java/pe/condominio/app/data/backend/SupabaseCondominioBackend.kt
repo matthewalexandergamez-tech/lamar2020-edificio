@@ -639,6 +639,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                     rubro = it.rubro,
                     latitud = it.latitud,
                     longitud = it.longitud,
+                    foto = fotoDe(it.fotoUrl, null),
                 )
             },
             solicitudesServicio = solicitudes.await().map {
@@ -904,6 +905,33 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             // Los fallos de red se propagan para que la operación crítica se encole offline.
             if (esErrorDeRed(e)) throw e
             Log.w(TAG, "No se pudo subir la foto $path", e)
+            null
+        }
+    }
+
+    /** Sube la foto de un local a directorio/<timestamp>.jpg (bucket incidencias). */
+    private suspend fun subirFotoDirectorio(foto: FotoIncidencia): String? {
+        val nombre = File(foto.archivo).name
+        if (nombre.isBlank()) return null
+        val archivo = PhotoManager.archivoDeFoto(appContext, nombre)
+        if (!archivo.exists()) {
+            Log.w(TAG, "No existe la foto local del local $nombre")
+            return null
+        }
+        val path = "directorio/${System.currentTimeMillis()}.jpg"
+        return try {
+            supabase.storage.from(BUCKET_FOTOS).upload(path, archivo.readBytes())
+            cacheFotos[path] = FotoIncidencia(
+                archivo = nombre,
+                ts = foto.ts,
+                storagePath = path,
+            )
+            path
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (esErrorDeRed(e)) throw e
+            Log.w(TAG, "No se pudo subir la foto del local $path", e)
             null
         }
     }
@@ -1959,6 +1987,12 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         if (item.nombre.isBlank() || item.categoria.isBlank()) return false
 
         return ejecutar("guardarDirectorio") {
+            val fotoEntrante = item.foto
+            val fotoUrl = when {
+                fotoEntrante == null -> null
+                !fotoEntrante.storagePath.isNullOrBlank() -> fotoEntrante.storagePath
+                else -> subirFotoDirectorio(fotoEntrante)
+            }
             if (item.id == 0L) {
                 supabase.postgrest.from("directorio").insert(
                     DirectorioInsert(
@@ -1973,6 +2007,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         rubro = item.rubro.trim(),
                         latitud = item.latitud,
                         longitud = item.longitud,
+                        fotoUrl = fotoUrl,
                     ),
                 ) { select() }.decodeSingle<DirectorioDto>()
             } else {
@@ -1989,6 +2024,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                         set("rubro", item.rubro.trim())
                         if (item.latitud != null) set("latitud", item.latitud) else setToNull("latitud")
                         if (item.longitud != null) set("longitud", item.longitud) else setToNull("longitud")
+                        if (fotoUrl != null) set("foto_url", fotoUrl) else setToNull("foto_url")
                     },
                 ) {
                     select()

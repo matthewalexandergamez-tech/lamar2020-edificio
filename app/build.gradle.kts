@@ -44,8 +44,8 @@ android {
         applicationId = "pe.condominio.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
 
         buildConfigField("String", "SUPABASE_URL", kotlinString(supabaseUrl))
         buildConfigField("String", "SUPABASE_ANON_KEY", kotlinString(supabaseAnonKey))

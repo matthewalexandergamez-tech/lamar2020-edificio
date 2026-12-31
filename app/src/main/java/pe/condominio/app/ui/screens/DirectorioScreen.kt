@@ -11,14 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,12 +42,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.Catalogos
 import pe.condominio.app.data.model.Directorio
 import pe.condominio.app.data.model.EstadoSolicitud
+import pe.condominio.app.data.model.FotoIncidencia
 import pe.condominio.app.data.model.SolicitudServicio
 import pe.condominio.app.data.model.TipoDirectorio
 import pe.condominio.app.data.model.Usuario
@@ -57,15 +62,22 @@ import pe.condominio.app.ui.components.AppTextField
 import pe.condominio.app.ui.components.ChipEtiqueta
 import pe.condominio.app.ui.components.EmptyState
 import pe.condominio.app.ui.components.FormCard
+import pe.condominio.app.ui.components.FotoBanner
+import pe.condominio.app.ui.components.FotoPickerButtons
+import pe.condominio.app.ui.components.FotoThumb
+import pe.condominio.app.ui.components.LightboxDialog
 import pe.condominio.app.ui.components.PrimaryButton
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
+import pe.condominio.app.ui.components.rememberFotoPicker
 import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.TextoPrincipal
 import pe.condominio.app.ui.theme.TextoSecundario
+import pe.condominio.app.util.CoordenadasGoogle
+import java.util.Locale
 
 private fun soloDigitos(texto: String): String = texto.filter { it.isDigit() }
 
@@ -91,6 +103,64 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
     val solicitudes = data.solicitudesVisibles(sesion).sortedByDescending { it.id }
 
     var solicitudAbierta by remember { mutableStateOf<Long?>(null) }
+
+    var editandoId by rememberSaveable { mutableStateOf(0L) }
+    var nombre by rememberSaveable { mutableStateOf("") }
+    var categoria by rememberSaveable { mutableStateOf(Catalogos.categoriasLocal.first()) }
+    var tipoNuevo by rememberSaveable { mutableStateOf(TipoDirectorio.LOCAL_DELIVERY) }
+    var telefono by rememberSaveable { mutableStateOf("") }
+    var whatsapp by rememberSaveable { mutableStateOf("") }
+    var direccion by rememberSaveable { mutableStateOf("") }
+    var notas by rememberSaveable { mutableStateOf("") }
+    var rubro by rememberSaveable { mutableStateOf("") }
+    var latitud by rememberSaveable { mutableStateOf("") }
+    var longitud by rememberSaveable { mutableStateOf("") }
+    var coordsGoogle by rememberSaveable { mutableStateOf("") }
+    var foto by remember { mutableStateOf<FotoIncidencia?>(null) }
+    var lightbox by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberFotoPicker(viewModel) { nueva -> foto = nueva }
+
+    fun limpiarFormulario() {
+        editandoId = 0L
+        nombre = ""
+        tipoNuevo = TipoDirectorio.LOCAL_DELIVERY
+        categoria = Catalogos.categoriasLocal.first()
+        telefono = ""
+        whatsapp = ""
+        direccion = ""
+        notas = ""
+        rubro = ""
+        latitud = ""
+        longitud = ""
+        coordsGoogle = ""
+        foto = null
+    }
+
+    fun abrirEdicion(item: Directorio) {
+        editandoId = item.id
+        nombre = item.nombre
+        tipoNuevo = item.tipo
+        categoria = item.categoria.ifBlank {
+            if (item.tipo == TipoDirectorio.LOCAL_DELIVERY) {
+                Catalogos.categoriasLocal.first()
+            } else {
+                Catalogos.categoriasServicio.first()
+            }
+        }
+        telefono = item.telefono
+        whatsapp = item.whatsapp
+        direccion = item.direccion
+        notas = item.notas
+        rubro = item.rubro
+        latitud = item.latitud?.let { CoordenadasGoogle.formatear(it) }.orEmpty()
+        longitud = item.longitud?.let { CoordenadasGoogle.formatear(it) }.orEmpty()
+        coordsGoogle = ""
+        foto = item.foto
+    }
+
+    val rubroEtiqueta = Catalogos.rubrosComerciales
+        .firstOrNull { it.first == rubro }?.second ?: "Sin rubro"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -141,15 +211,9 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
 
         if (puedeGestionar) {
             item {
-                var nombre by rememberSaveable { mutableStateOf("") }
-                var categoria by rememberSaveable { mutableStateOf(Catalogos.categoriasLocal.first()) }
-                var tipoNuevo by rememberSaveable { mutableStateOf(TipoDirectorio.LOCAL_DELIVERY) }
-                var telefono by rememberSaveable { mutableStateOf("") }
-                var whatsapp by rememberSaveable { mutableStateOf("") }
-                var direccion by rememberSaveable { mutableStateOf("") }
-                var notas by rememberSaveable { mutableStateOf("") }
-
-                FormCard("Agregar contacto al directorio") {
+                FormCard(
+                    if (editandoId == 0L) "Agregar contacto al directorio" else "Editar contacto del directorio",
+                ) {
                     AppTextField(
                         value = nombre,
                         onValueChange = { nombre = it },
@@ -183,6 +247,16 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                         onSelect = { categoria = it },
                     )
                     Spacer(Modifier.height(12.dp))
+                    SelectorField(
+                        label = "Rubro (plano comercial)",
+                        selected = rubroEtiqueta,
+                        options = listOf("Sin rubro") + Catalogos.rubrosComerciales.map { it.second },
+                        onSelect = { etiqueta ->
+                            rubro = Catalogos.rubrosComerciales
+                                .firstOrNull { it.second == etiqueta }?.first.orEmpty()
+                        },
+                    )
+                    Spacer(Modifier.height(12.dp))
                     AppTextField(
                         value = telefono,
                         onValueChange = { telefono = it },
@@ -213,36 +287,141 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                         onValueChange = { notas = it },
                         label = "Notas (opcional)",
                     )
+                    Spacer(Modifier.height(12.dp))
+                    AppTextField(
+                        value = coordsGoogle,
+                        onValueChange = { valor ->
+                            coordsGoogle = valor
+                            CoordenadasGoogle.parsear(valor)?.let { c ->
+                                latitud = CoordenadasGoogle.formatear(c.latitud)
+                                longitud = CoordenadasGoogle.formatear(c.longitud)
+                            }
+                        },
+                        label = "Pegar coordenadas de Google Maps",
+                        placeholder = "-12.333512, -76.824589 o enlace con @lat,lng",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppTextField(
+                            value = latitud,
+                            onValueChange = { valor ->
+                                val c = CoordenadasGoogle.parsear(valor)
+                                if (c != null && (valor.contains(',') || valor.contains('@') ||
+                                        valor.contains("http") || valor.contains(' '))
+                                ) {
+                                    latitud = CoordenadasGoogle.formatear(c.latitud)
+                                    longitud = CoordenadasGoogle.formatear(c.longitud)
+                                } else {
+                                    latitud = valor
+                                }
+                            },
+                            label = "Latitud (opcional)",
+                            placeholder = "-12.3335",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppTextField(
+                            value = longitud,
+                            onValueChange = { valor ->
+                                val c = CoordenadasGoogle.parsear(valor)
+                                if (c != null && (valor.contains(',') || valor.contains('@') ||
+                                        valor.contains("http") || valor.contains(' '))
+                                ) {
+                                    latitud = CoordenadasGoogle.formatear(c.latitud)
+                                    longitud = CoordenadasGoogle.formatear(c.longitud)
+                                } else {
+                                    longitud = valor
+                                }
+                            },
+                            label = "Longitud (opcional)",
+                            placeholder = "-76.8245",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Foto del local (opcional)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextoSecundario,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FotoPickerButtons(picker)
+                    foto?.let { actual ->
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FotoThumb(
+                                archivo = actual.archivo,
+                                tamano = 72.dp,
+                                onClick = { lightbox = actual.archivo },
+                            )
+                            SmallSecondaryButton(
+                                texto = "Quitar foto",
+                                onClick = { foto = null },
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton(
-                        texto = "Guardar contacto",
+                        texto = if (editandoId == 0L) "Guardar contacto" else "Guardar cambios",
                         onClick = {
+                            val lat = latitud.trim().replace(',', '.').toDoubleOrNull()
+                            val lng = longitud.trim().replace(',', '.').toDoubleOrNull()
+                            if ((lat == null) != (lng == null)) {
+                                Toast.makeText(
+                                    context,
+                                    "Ingresa latitud y longitud juntas, o deja ambas vacías.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                return@PrimaryButton
+                            }
+                            if (lat != null && lng != null &&
+                                (lat !in -90.0..90.0 || lng !in -180.0..180.0)
+                            ) {
+                                Toast.makeText(context, "Las coordenadas no son válidas.", Toast.LENGTH_SHORT).show()
+                                return@PrimaryButton
+                            }
+                            val original = data.directorio.firstOrNull { it.id == editandoId }
                             val item = Directorio(
-                                id = 0L,
-                                nombre = nombre,
+                                id = editandoId,
+                                nombre = nombre.trim(),
                                 categoria = categoria,
-                                telefono = telefono,
-                                whatsapp = whatsapp,
-                                direccion = direccion,
-                                notas = notas,
+                                telefono = telefono.trim(),
+                                whatsapp = whatsapp.trim(),
+                                direccion = direccion.trim(),
+                                notas = notas.trim(),
                                 tipo = tipoNuevo,
+                                activo = original?.activo ?: true,
+                                rubro = rubro,
+                                latitud = lat,
+                                longitud = lng,
+                                foto = foto,
                             )
                             viewModel.guardarDirectorio(item) { ok ->
                                 if (ok) {
-                                    nombre = ""
-                                    telefono = ""
-                                    whatsapp = ""
-                                    direccion = ""
-                                    notas = ""
-                                    Toast.makeText(context, "Contacto guardado", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        if (editandoId == 0L) "Contacto guardado" else "Contacto actualizado",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    limpiarFormulario()
                                 } else {
                                     Toast.makeText(context, "No se pudo guardar el contacto", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = nombre.isNotBlank() && categoria.isNotBlank(),
+                        enabled = nombre.isNotBlank() && categoria.isNotBlank() && !picker.procesando,
                     )
+                    if (editandoId != 0L) {
+                        Spacer(Modifier.height(8.dp))
+                        SmallSecondaryButton(
+                            texto = "Cancelar edición",
+                            onClick = { limpiarFormulario() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -257,6 +436,13 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
 
         items(contactos, key = { it.id }) { item ->
             AppCard {
+                item.foto?.let { f ->
+                    FotoBanner(
+                        archivo = f.archivo,
+                        onClick = { lightbox = f.archivo },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
@@ -274,6 +460,17 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                         ChipEtiqueta(texto = item.categoria)
                     }
                     if (puedeGestionar) {
+                        IconButton(
+                            onClick = { abrirEdicion(item) },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Editar contacto",
+                                tint = TextoSecundario,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 viewModel.eliminarDirectorio(item.id) { ok ->
@@ -420,6 +617,10 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                 )
             }
         }
+    }
+
+    lightbox?.let { archivo ->
+        LightboxDialog(archivo = archivo, onDismiss = { lightbox = null })
     }
 }
 

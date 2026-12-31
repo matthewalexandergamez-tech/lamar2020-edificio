@@ -202,6 +202,7 @@ data class DirectorioDto(
     val rubro: String = "",
     val latitud: Double? = null,
     val longitud: Double? = null,
+    @SerialName("foto_url") val fotoUrl: String? = null,
 )
 
 @Serializable
@@ -525,6 +526,7 @@ data class DirectorioInsert(
     val rubro: String = "",
     val latitud: Double? = null,
     val longitud: Double? = null,
+    @SerialName("foto_url") val fotoUrl: String? = null,
 )
 
 @Serializable

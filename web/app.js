@@ -295,6 +295,75 @@
     for (const f of files || []) { const p = await uploadFile(f, folder); if (p) out.push(p); }
     return out;
   }
+  function parseCoordsGoogle(text) {
+    let raw = String(text || '').trim();
+    if (!raw) return null;
+    try { raw = decodeURIComponent(raw.replace(/\+/g, ' ')); } catch (e) {}
+    const candidatos = [];
+    const emb = raw.match(/!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/);
+    if (emb) candidatos.push([emb[1], emb[2]]);
+    const par = raw.match(/(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/);
+    if (par) candidatos.push([par[1], par[2]]);
+    const esp = raw.match(/(-?\d{1,3}(?:\.\d+)?)\s+(-?\d{1,3}(?:\.\d+)?)/);
+    if (esp) candidatos.push([esp[1], esp[2]]);
+    for (const [a, b] of candidatos) {
+      const lat = Number(a), lng = Number(b);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+    }
+    return null;
+  }
+  function wireCoordsGoogle(form) {
+    if (!form) return;
+    const latEl = form.elements['latitud'], lngEl = form.elements['longitud'], quick = form.elements['coords_google'];
+    if (!latEl || !lngEl) return;
+    const aplicar = (c) => { latEl.value = String(c.lat); lngEl.value = String(c.lng); };
+    const escuchar = (input, esCampoCoordenada) => {
+      if (!input) return;
+      const handler = () => {
+        const c = parseCoordsGoogle(input.value);
+        if (!c) return;
+        aplicar(c);
+        if (esCampoCoordenada && input !== quick) input.value = String(c.lat);
+      };
+      input.addEventListener('input', handler);
+      input.addEventListener('paste', () => setTimeout(handler, 0));
+    };
+    escuchar(quick, false);
+    escuchar(latEl, true);
+    escuchar(lngEl, true);
+  }
+  function comprimirImagenLocal(file, max = 1280, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      if (!file || !String(file.type || '').startsWith('image/')) return reject(new Error('Selecciona una imagen válida.'));
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error('No se pudo leer la imagen.');
+          const escala = Math.min(1, max / Math.max(w, h));
+          const outW = Math.max(1, Math.round(w * escala)), outH = Math.max(1, Math.round(h * escala));
+          const canvas = document.createElement('canvas');
+          canvas.width = outW; canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, outW, outH);
+          ctx.drawImage(img, 0, 0, outW, outH);
+          URL.revokeObjectURL(url);
+          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo procesar la imagen.')), 'image/jpeg', quality);
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la imagen.')); };
+      img.src = url;
+    });
+  }
+  async function subirFotoDirectorio(file) {
+    if (!file || !file.size) return null;
+    const blob = await comprimirImagenLocal(file);
+    const path = `directorio/${Date.now()}.jpg`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, { upsert: false, contentType: 'image/jpeg', cacheControl: '3600' });
+    if (error) throw new Error('No se pudo subir la foto: ' + error.message);
+    return path;
+  }
 
   /* ============================ FORM / MODAL ============================ */
   const fld = (label, inner, hint = '') => `<label class="block"><span class="form-label">${esc(label)}</span>${inner}${hint ? `<span class="text-[11px] text-secundario mt-1 block">${hint}</span>` : ''}</label>`;
@@ -305,6 +374,7 @@
   const fileInp = (name, label, o = {}) => fld(label, `<input class="form-input" type="file" name="${esc(name)}" accept="image/*" ${o.multiple ? 'multiple' : ''} ${o.attrs || ''}>`, o.hint || '');
   const formVal = (fd, n) => String(fd.get(n) || '').trim();
   const formNum = (fd, n) => { const raw = String(fd.get(n) || '').trim(); return raw === '' ? null : Number(raw); };
+  const formCoord = (fd, n) => { const raw = String(fd.get(n) || '').trim().replace(',', '.'); return raw === '' ? null : Number(raw); };
   const formBool = (form, n) => !!form.elements[n]?.checked;
   function closeModal() { $('modal-root').innerHTML = ''; }
   function openModal(o) {
@@ -1834,6 +1904,7 @@
       ${list.length ? `<div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3.5">${list.map((d) => {
         const numWa = d.whatsapp || d.telefono; const esServicio = d.tipo === 'Servicio del hogar';
         return `<article class="card p-4 flex flex-col gap-2.5 ${d.activo === false ? 'opacity-60' : ''}">
+          ${d.foto_url ? `<div class="w-full h-36 rounded-2xl overflow-hidden">${photoHtml(d.foto_url, 'w-full h-full object-cover', d.nombre)}</div>` : ''}
           <div class="flex items-start justify-between gap-2"><div class="flex items-start gap-2.5 min-w-0"><span class="w-10 h-10 rounded-2xl bg-azulSuave grid place-items-center text-lg shrink-0">${esServicio ? '🛠️' : '🏪'}</span><div class="min-w-0"><h3 class="font-extrabold text-principal text-sm leading-snug">${esc(d.nombre)}</h3><div class="flex items-center gap-1.5 flex-wrap mt-1">${pill(d.tipo, esServicio ? 'violet' : 'blue')}<span class="pill bg-slate-100 text-slate-600">${esc(d.categoria || '—')}</span>${d.activo === false ? pill('Inactivo', 'red') : ''}</div></div></div></div>
           ${d.rubro && RUBRO_LABEL[d.rubro] ? `<div class="text-[11px] font-bold text-primarioOscuro">📍 ${esc(RUBRO_LABEL[d.rubro])}</div>` : ''}
           <div class="text-xs text-secundario space-y-1 leading-relaxed">
@@ -1861,13 +1932,18 @@
     const catOpts = `<optgroup label="Local / delivery">${CAT_LOCAL.map((c) => `<option value="${esc(c)}" ${catActual === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup><optgroup label="Servicio del hogar">${CAT_SERVICIO.map((c) => `<option value="${esc(c)}" ${catActual === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`;
     openModal({
       title: d ? 'Editar contacto del directorio' : 'Agregar contacto al directorio', size: 'lg', submitText: d ? 'Guardar cambios' : 'Agregar contacto',
-      html: `${inp('nombre', 'Nombre', { value: d?.nombre || '', placeholder: 'Ej. Restaurante El Muelle' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('tipo', 'Tipo', [['Local / delivery', 'Local / delivery'], ['Servicio del hogar', 'Servicio del hogar']], d?.tipo || 'Local / delivery')}<label class="block"><span class="form-label">Categoría</span><select class="form-input" name="categoria">${catOpts}</select></label></div>${sel('rubro', 'Rubro (para filtros del plano comercial)', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad, delivery…' })}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud (opcional)', { type: 'number', value: d?.latitud ?? '', placeholder: '-12.3335', attrs: 'step="any" inputmode="decimal"' })}${inp('longitud', 'Longitud (opcional)', { type: 'number', value: d?.longitud ?? '', placeholder: '-76.8245', attrs: 'step="any" inputmode="decimal"' })}</div><p class="text-[11px] text-secundario">💡 También puedes tocar el mapa en <b>Plano comercial</b> para crear un local con coordenadas.</p>${chk('activo', 'Contacto activo', d ? d.activo !== false : true)}`,
+      html: `${inp('nombre', 'Nombre', { value: d?.nombre || '', placeholder: 'Ej. Restaurante El Muelle' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('tipo', 'Tipo', [['Local / delivery', 'Local / delivery'], ['Servicio del hogar', 'Servicio del hogar']], d?.tipo || 'Local / delivery')}<label class="block"><span class="form-label">Categoría</span><select class="form-input" name="categoria">${catOpts}</select></label></div>${sel('rubro', 'Rubro (para filtros del plano comercial)', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad, delivery…' })}${inp('coords_google', 'Pegar coordenadas de Google Maps', { placeholder: '-12.333512, -76.824589 o enlace con @lat,lng', attrs: 'autocomplete="off"', hint: 'Pega aquí las coordenadas o el enlace de Google Maps y se completarán Latitud y Longitud automáticamente.' })}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud (opcional)', { type: 'text', value: d?.latitud ?? '', placeholder: '-12.3335', attrs: 'inputmode="decimal" autocomplete="off"' })}${inp('longitud', 'Longitud (opcional)', { type: 'text', value: d?.longitud ?? '', placeholder: '-76.8245', attrs: 'inputmode="decimal" autocomplete="off"' })}</div>${fld('Foto del local (opcional)', `<input class="form-input" type="file" name="foto" accept="image/*">`, d?.foto_url ? 'Ya tiene una foto guardada; elige otra para reemplazarla.' : 'Puedes tomarla con la cámara o elegir una imagen de la galería.')}${d?.foto_url ? `<div class="w-full h-36 rounded-2xl overflow-hidden">${photoHtml(d.foto_url, 'w-full h-full object-cover', d.nombre)}</div>` : ''}<p class="text-[11px] text-secundario">💡 También puedes tocar el mapa en <b>Plano comercial</b> para crear un local con coordenadas.</p>${chk('activo', 'Contacto activo', d ? d.activo !== false : true)}`,
+      onMount: (form) => wireCoordsGoogle(form),
       onSubmit: async (fd, form) => {
         const nombre = formVal(fd, 'nombre'), categoria = formVal(fd, 'categoria'), tipo = formVal(fd, 'tipo');
         if (!nombre) throw new Error('Ingresa el nombre del contacto.'); if (!categoria) throw new Error('Selecciona una categoría.');
-        const lat = formNum(fd, 'latitud'), lng = formNum(fd, 'longitud');
+        const lat = formCoord(fd, 'latitud'), lng = formCoord(fd, 'longitud');
         if ((lat == null) !== (lng == null)) throw new Error('Ingresa latitud y longitud juntas, o deja ambas vacías.');
-        const data = { nombre, categoria, telefono: formVal(fd, 'telefono'), whatsapp: formVal(fd, 'whatsapp'), direccion: formVal(fd, 'direccion'), notas: formVal(fd, 'notas'), tipo, activo: formBool(form, 'activo'), rubro: formVal(fd, 'rubro'), latitud: lat, longitud: lng };
+        if (lat != null && (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180)) throw new Error('Las coordenadas no son válidas.');
+        let fotoUrl = d?.foto_url || null;
+        const fotoFile = fd.get('foto');
+        if (fotoFile && fotoFile.size) { toast('Optimizando y subiendo foto…', 'warn'); fotoUrl = await subirFotoDirectorio(fotoFile); }
+        const data = { nombre, categoria, telefono: formVal(fd, 'telefono'), whatsapp: formVal(fd, 'whatsapp'), direccion: formVal(fd, 'direccion'), notas: formVal(fd, 'notas'), tipo, activo: formBool(form, 'activo'), rubro: formVal(fd, 'rubro'), latitud: lat, longitud: lng, foto_url: fotoUrl };
         const q = d ? sb.from('directorio').update(data).eq('id', Number(d.id)) : sb.from('directorio').insert(data); const { error } = await q; if (error) throw error;
         await logEvent('Directorio', `Guardó contacto: ${nombre} (${tipo})`); toast(d ? 'Contacto actualizado' : 'Contacto agregado'); await loadAll(); renderPage();
       }
@@ -2187,6 +2263,7 @@
       ${list.length ? `<div class="grid md:grid-cols-2 gap-3.5">${list.map((d) => {
         const numWa = d.whatsapp || d.telefono; const dir = `https://www.google.com/maps/dir/?api=1&destination=${Number(d.latitud)},${Number(d.longitud)}`;
         return `<article class="card p-4 flex flex-col gap-2.5">
+          ${d.foto_url ? `<div class="w-full h-36 rounded-2xl overflow-hidden">${photoHtml(d.foto_url, 'w-full h-full object-cover', d.nombre)}</div>` : ''}
           <div class="flex items-start justify-between gap-2"><div class="flex items-start gap-2.5 min-w-0"><span class="w-10 h-10 rounded-2xl bg-azulSuave grid place-items-center text-lg shrink-0">${RUBRO_ICON[d.rubro] || '📍'}</span><div class="min-w-0"><h3 class="font-extrabold text-principal text-sm leading-snug">${esc(d.nombre)}</h3><div class="flex items-center gap-1.5 flex-wrap mt-1">${d.rubro ? `<span class="pill bg-azulSuave text-primarioOscuro">${esc(RUBRO_MAP[d.rubro] || d.rubro)}</span>` : ''}${d.categoria ? `<span class="pill bg-slate-100 text-slate-600">${esc(d.categoria)}</span>` : ''}</div></div></div>${d._dist != null ? `<span class="pill bg-exitoFondo text-exito shrink-0">${fmtDist(d._dist)}</span>` : ''}</div>
           <div class="text-xs text-secundario space-y-1 leading-relaxed">${d.direccion ? `<div>📍 ${esc(d.direccion)}</div>` : ''}${d.telefono ? `<div>📞 ${esc(d.telefono)}</div>` : ''}${d.notas ? `<div class="italic">${esc(d.notas)}</div>` : ''}</div>
           <div class="flex flex-wrap gap-2 mt-auto pt-1"><a class="btn-soft !py-2 !px-3 !text-xs" target="_blank" rel="noopener" href="${dir}">🧭 Cómo llegar</a>${numWa ? `<a class="btn-wa !py-2 !px-3 !text-xs" target="_blank" rel="noopener" href="${esc(waLink(numWa, 'Hola, te contacto desde La Mar 2020.'))}">💬 WhatsApp</a>` : ''}${esConserje() ? `<button type="button" class="btn-ghost !py-2 !px-3 !text-xs" onclick="App.openDirectorioModal(${Number(d.id)})">✏️ Editar</button>` : ''}</div>
@@ -2253,11 +2330,12 @@
     const lat = point ? point.lat : (d?.latitud ?? ''); const lng = point ? point.lng : (d?.longitud ?? '');
     openModal({
       title: d ? 'Editar local en el mapa' : 'Agregar local en el mapa', size: 'lg', submitText: d ? 'Guardar cambios' : 'Agregar local',
-      html: `${inp('nombre', 'Nombre del local', { value: d?.nombre || '', placeholder: 'Ej. Cevichería Punta Hermosa' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('rubro', 'Rubro', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}${sel('categoria', 'Categoría',CAT_LOCAL, d?.categoria || CAT_LOCAL[0])}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud', { type: 'number', value: lat, placeholder: '-12.3335', attrs: 'step="any" inputmode="decimal"' })}${inp('longitud', 'Longitud', { type: 'number', value: lng, placeholder: '-76.8245', attrs: 'step="any" inputmode="decimal"' })}</div>${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad…' })}<p class="text-[11px] text-secundario">El local se crea como contacto de tipo <b>Local / delivery</b> y aparecerá en el mapa según su rubro.</p>`,
+      html: `${inp('nombre', 'Nombre del local', { value: d?.nombre || '', placeholder: 'Ej. Cevichería Punta Hermosa' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('rubro', 'Rubro', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}${sel('categoria', 'Categoría',CAT_LOCAL, d?.categoria || CAT_LOCAL[0])}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${inp('coords_google', 'Pegar coordenadas de Google Maps', { placeholder: '-12.333512, -76.824589 o enlace con @lat,lng', attrs: 'autocomplete="off"', hint: 'Pega aquí las coordenadas o el enlace de Google Maps y se completarán Latitud y Longitud automáticamente.' })}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud', { type: 'text', value: lat, placeholder: '-12.3335', attrs: 'inputmode="decimal" autocomplete="off"' })}${inp('longitud', 'Longitud', { type: 'text', value: lng, placeholder: '-76.8245', attrs: 'inputmode="decimal" autocomplete="off"' })}</div>${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad…' })}<p class="text-[11px] text-secundario">El local se crea como contacto de tipo <b>Local / delivery</b> y aparecerá en el mapa según su rubro.</p>`,
+      onMount: (form) => wireCoordsGoogle(form),
       onSubmit: async (fd) => {
-        const nombre = formVal(fd, 'nombre'); const la = formNum(fd, 'latitud'), ln = formNum(fd, 'longitud');
+        const nombre = formVal(fd, 'nombre'); const la = formCoord(fd, 'latitud'), ln = formCoord(fd, 'longitud');
         if (!nombre) throw new Error('Ingresa el nombre del local.'); if (la == null || ln == null) throw new Error('Ingresa latitud y longitud (o usa “Agregar local tocando el mapa”).');
-        if (la < -90 || la > 90 || ln < -180 || ln > 180) throw new Error('Las coordenadas no son válidas.');
+        if (!Number.isFinite(la) || !Number.isFinite(ln) || la < -90 || la > 90 || ln < -180 || ln > 180) throw new Error('Las coordenadas no son válidas.');
         const data = { nombre, categoria: formVal(fd, 'categoria') || CAT_LOCAL[0], telefono: formVal(fd, 'telefono'), whatsapp: formVal(fd, 'whatsapp'), direccion: formVal(fd, 'direccion'), notas: formVal(fd, 'notas'), tipo: 'Local / delivery', activo: true, rubro: formVal(fd, 'rubro'), latitud: la, longitud: ln };
         const { error } = d ? await sb.from('directorio').update(data).eq('id', Number(d.id)) : await sb.from('directorio').insert(data); if (error) throw error;
         await logEvent('Directorio', `${d ? 'Actualizó' : 'Agregó'} local en el plano: ${nombre}`); toast('Local guardado en el plano'); await loadAll(); renderPage();
