@@ -300,6 +300,14 @@ data class Usuario(
     val password: String,
     val rol: Rol,
     val depto: String? = null,
+    /** Ruta de la foto de perfil en Storage (perfiles/<uid>.jpg). */
+    val fotoUrl: String? = null,
+    /** Teléfono / WhatsApp del perfil. */
+    val telefono: String? = null,
+    /** Nombre del archivo local en caché para mostrar la foto de perfil. */
+    val fotoArchivo: String? = null,
+    /** Cambia cuando se reemplaza la foto para recargar la imagen en pantalla. */
+    val fotoVersion: Long = 0L,
 )
 
 /**

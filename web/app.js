@@ -83,15 +83,18 @@
     plano: 'Plano comercial', reglamento: 'Reglamento y convivencia', padron: 'Padrón y residentes', incidencias: 'Incidencias',
     danos: 'Daños y reparaciones', mantenimientos_tecnicos: 'Mantenimientos técnicos', inventario: 'Inventario', reposicion: 'Reposición de inventario',
     compras: 'Compras y reembolsos', trabajos: 'Mis trabajos adicionales', rutinas: 'Mis rutinas', gastos: 'Gastos y cuotas',
-    bitacora: 'Bitácora', mantenimientos: 'Mantenimientos y alarmas', mas: 'Gestión y más'
+    bitacora: 'Bitácora', mantenimientos: 'Mantenimientos y alarmas', mas: 'Gestión y más', perfil: 'Mi Perfil'
   };
   const ICONO = {
     panel: '🏠', paquetes: '📦', visitas: '🛂', reservas: '🔥', medidores: '💧', checklist: '✅', anuncios: '📣', directorio: '🏪',
     emergencias: '🚨', plano: '🗺️', reglamento: '📘', padron: '👥', incidencias: '⚠️', danos: '💡', mantenimientos_tecnicos: '🛠️',
-    inventario: '🧰', reposicion: '📦', compras: '🛒', trabajos: '💼', rutinas: '⏱️', gastos: '💵', bitacora: '🧾', mantenimientos: '🔔', mas: '✨'
+    inventario: '🧰', reposicion: '📦', compras: '🛒', trabajos: '💼', rutinas: '⏱️', gastos: '💵', bitacora: '🧾', mantenimientos: '🔔', mas: '✨', perfil: '👤'
   };
   const NAV = [
-    { group: 'Principal', items: [{ id: 'panel', label: 'Panel', roles: [ROLES.ADMIN, ROLES.CONSERJE, ROLES.PROPIETARIO, ROLES.INQUILINO] }] },
+    { group: 'Principal', items: [
+      { id: 'panel', label: 'Panel', roles: [ROLES.ADMIN, ROLES.CONSERJE, ROLES.PROPIETARIO, ROLES.INQUILINO] },
+      { id: 'perfil', label: 'Mi Perfil', roles: [ROLES.ADMIN, ROLES.CONSERJE, ROLES.PROPIETARIO, ROLES.INQUILINO] }
+    ] },
     { group: 'Recepción y control', items: [
       { id: 'paquetes', label: 'Paquetes', roles: [ROLES.ADMIN, ROLES.CONSERJE, ROLES.PROPIETARIO, ROLES.INQUILINO] },
       { id: 'visitas', label: 'Accesos y visitas', roles: [ROLES.ADMIN, ROLES.CONSERJE, ROLES.PROPIETARIO, ROLES.INQUILINO] },
@@ -131,7 +134,7 @@
   const state = {
     perfil: null, data: {}, loadedAt: null, tab: 'panel', recovery: false, realtime: null,
     ui: {}, priv: { tareas: [], historial: [], trabajos: [], mantenimientos: [], alarmas: [] }, map: null,
-    failed: [], signed: new Map(), firedAlarms: new Set(), alarmTimer: null, timerTick: null
+    failed: [], signed: new Map(), firedAlarms: new Set(), alarmTimer: null, timerTick: null, avatarVer: 0
   };
   Object.keys(TITULOS).forEach(() => {});
 
@@ -245,6 +248,28 @@
       if (img.dataset.loading === '1') return; img.dataset.loading = '1';
       const url = await signedUrl(img.dataset.path);
       if (url) img.src = url; else { img.replaceWith(Object.assign(document.createElement('div'), { className: 'rounded-xl bg-slate-100 text-slate-400 text-xs p-3 text-center', textContent: 'Foto no disponible' })); }
+    });
+    hydrateAvatars(root);
+  }
+  function avatarHtml(cls = 'w-10 h-10 rounded-xl text-base', extra = '') {
+    const inicial = String(state.perfil?.nombre || '?').trim().charAt(0).toUpperCase() || '?';
+    const path = state.perfil?.foto_url;
+    const fallback = `<span data-avatar-fallback class="leading-none">${esc(inicial)}</span>`;
+    const img = path ? `<img data-avatar="${esc(path)}" alt="Foto de perfil" class="hidden w-full h-full object-cover">` : '';
+    return `<div class="${cls} overflow-hidden bg-gradient-to-br from-cyan-400 to-primario grid place-items-center font-black text-white shrink-0 ${extra}">${img}${fallback}</div>`;
+  }
+  function hydrateAvatars(root = document) {
+    root.querySelectorAll('img[data-avatar]').forEach(async (img) => {
+      if (img.dataset.loading === '1') return; img.dataset.loading = '1';
+      const url = await signedUrl(img.dataset.avatar);
+      if (!url) return;
+      img.onload = () => {
+        const fallback = img.parentElement?.querySelector('[data-avatar-fallback]');
+        if (fallback) fallback.classList.add('hidden');
+        img.classList.remove('hidden');
+      };
+      img.onerror = () => { img.classList.add('hidden'); };
+      img.src = url + (state.avatarVer ? `&v=${state.avatarVer}` : '');
     });
   }
   async function viewPhoto(path) {
@@ -426,8 +451,12 @@
       perfil = await fetchPerfil(user.id);
     }
     if (!perfil) { await sb.auth.signOut().catch(() => {}); throw new Error('Tu cuenta no figura en el padrón del edificio. Pide al conserje que te registre.'); }
-    state.perfil = { id: perfil.id, nombre: perfil.nombre, email: perfil.email, rol: String(perfil.rol || '').toLowerCase(), depto: perfil.depto || null };
+    state.perfil = {
+      id: perfil.id, nombre: perfil.nombre, email: perfil.email, rol: String(perfil.rol || '').toLowerCase(), depto: perfil.depto || null,
+      foto_url: perfil.foto_url || null, telefono: perfil.telefono || ''
+    };
     state.signed.clear();
+    state.avatarVer = Date.now();
     await loadAll();
     if (state.perfil.rol === ROLES.INQUILINO) {
       const email = String(state.perfil.email || '').toLowerCase();
@@ -443,7 +472,7 @@
   async function logout() {
     try { if (state.realtime) await sb.removeChannel(state.realtime); } catch (e) {}
     state.realtime = null; stopAlarmWatcher(); if (state.timerTick) { clearInterval(state.timerTick); state.timerTick = null; }
-    destroyMap(); state.perfil = null; state.data = {}; state.signed.clear(); state.priv = { tareas: [], historial: [], trabajos: [], mantenimientos: [], alarmas: [] };
+    destroyMap(); state.perfil = null; state.data = {}; state.signed.clear(); state.avatarVer = 0; state.priv = { tareas: [], historial: [], trabajos: [], mantenimientos: [], alarmas: [] };
     closeModal();
     try { await sb.auth.signOut(); } catch (e) {}
     renderLogin('login');
@@ -619,7 +648,6 @@
     }).join('');
   }
   function buildShell() {
-    const inicial = String(state.perfil?.nombre || '?').trim().charAt(0).toUpperCase();
     appRoot.innerHTML = `<div class="min-h-screen bg-fondo flex">
       <aside class="sidebar-marino hidden lg:flex lg:flex-col w-[272px] fixed inset-y-0 left-0 z-40 text-white">
         <div class="px-5 pt-6 pb-4">
@@ -628,10 +656,11 @@
             <div><div class="font-extrabold text-[17px] leading-tight">La Mar 2020</div><div class="text-[10px] uppercase tracking-[0.16em] text-cyan-200/70 font-bold">Control de edificio</div></div>
           </div>
         </div>
-        <div class="mx-4 mb-3 rounded-2xl glass-soft p-3 flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-primario grid place-items-center font-black text-white shrink-0">${esc(inicial)}</div>
-          <div class="min-w-0"><div class="text-[13px] font-extrabold truncate">${esc(state.perfil?.nombre || '')}</div><div class="text-[11px] text-cyan-100/80 font-semibold truncate">${esc(ROLE_LABEL[role()] || role())}${myDepto() ? ` · Depto. ${esc(myDepto())}` : ''}</div></div>
-        </div>
+        <button type="button" onclick="App.go('perfil')" class="mx-4 mb-3 rounded-2xl glass-soft p-3 flex items-center gap-3 text-left hover:bg-white/10 transition" title="Mi Perfil">
+          ${avatarHtml('w-10 h-10 rounded-xl text-base')}
+          <div class="min-w-0 flex-1"><div class="text-[13px] font-extrabold truncate">${esc(state.perfil?.nombre || '')}</div><div class="text-[11px] text-cyan-100/80 font-semibold truncate">${esc(ROLE_LABEL[role()] || role())}${myDepto() ? ` · Depto. ${esc(myDepto())}` : ''}</div></div>
+          <span class="text-cyan-100/60 text-xs shrink-0">›</span>
+        </button>
         <div class="flex-1 overflow-y-auto px-3 pb-3 no-scrollbar">${navSideHtml()}</div>
         <div class="p-3 border-t border-white/10 space-y-1">
           <button type="button" onclick="App.refreshData()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-bold text-slate-300 hover:bg-white/10 hover:text-white transition text-left"><span class="w-7 h-7 rounded-lg bg-white/10 grid place-items-center">↻</span>Actualizar datos</button>
@@ -643,7 +672,7 @@
           <div class="h-14 flex items-center justify-between gap-3">
             <button type="button" onclick="App.go('panel')" class="flex items-center gap-2.5 text-left min-w-0"><img src="icono_app.png" alt="" class="w-9 h-9 rounded-xl shadow-soft shrink-0"><div class="min-w-0"><div class="text-[13px] font-extrabold text-principal leading-tight truncate">La Mar 2020</div><div id="mobile-title" class="text-[10px] text-secundario font-bold truncate">Panel principal</div></div></button>
             <div class="flex items-center gap-1.5 shrink-0">
-              <div class="w-8 h-8 rounded-full bg-primario text-white grid place-items-center text-xs font-extrabold" title="${esc(state.perfil?.nombre || '')}">${esc(inicial)}</div>
+              <button type="button" onclick="App.go('perfil')" class="rounded-full shrink-0 active:scale-95 transition" title="Mi Perfil · ${esc(state.perfil?.nombre || '')}">${avatarHtml('w-8 h-8 rounded-full text-xs')}</button>
               <button type="button" onclick="App.refreshData()" class="w-9 h-9 rounded-xl bg-white border border-borde grid place-items-center text-secundario" title="Actualizar">↻</button>
               <button type="button" onclick="App.askLogout()" class="w-9 h-9 rounded-xl bg-white border border-borde grid place-items-center text-error" title="Cerrar sesión">⎋</button>
             </div>
@@ -662,6 +691,7 @@
     </div>`;
     if (esConserje() && state.timerTick) clearInterval(state.timerTick);
     state.timerTick = setInterval(updateTimerDom, 1000);
+    hydrateAvatars(appRoot);
   }
   function updateNavState() {
     const activeBottom = ['panel', 'paquetes', 'anuncios'].includes(state.tab) ? state.tab : 'mas';
@@ -707,6 +737,7 @@
       case 'rutinas': return pageRutinas();
       case 'trabajos': return pageTrabajos();
       case 'mas': return pageMas();
+      case 'perfil': return pagePerfil();
       default: return emptyState('🧭', 'Módulo no disponible');
     }
   }
@@ -852,16 +883,21 @@
       <section class="hero-marino rounded-[28px] p-5 sm:p-7 text-white relative overflow-hidden shadow-card">
         <div class="absolute -right-10 -top-16 w-56 h-56 rounded-full bg-cyan-400/20 blur-2xl"></div>
         <div class="absolute right-24 -bottom-20 w-48 h-48 rounded-full bg-indigo-400/20 blur-2xl"></div>
-        <div class="relative">
-          <div class="flex flex-wrap items-center gap-2 mb-3">
-            <span class="pill bg-white/15 text-cyan-100 border border-white/10">● En línea</span>
-            <span class="pill bg-white/10 text-white border border-white/10">La Mar 2020</span>
-            ${myDepto() ? `<span class="pill bg-cyan-300/20 text-cyan-100 border border-cyan-200/20">Depto. ${esc(myDepto())}</span>` : ''}
+        <div class="relative flex items-start justify-between gap-4">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="pill bg-white/15 text-cyan-100 border border-white/10">● En línea</span>
+              <span class="pill bg-white/10 text-white border border-white/10">La Mar 2020</span>
+              ${myDepto() ? `<span class="pill bg-cyan-300/20 text-cyan-100 border border-cyan-200/20">Depto. ${esc(myDepto())}</span>` : ''}
+            </div>
+            <div class="text-xs sm:text-sm text-cyan-100/85 font-semibold capitalize">${esc(fecha)}</div>
+            <h1 class="text-2xl sm:text-4xl font-black tracking-tight mt-1 leading-tight">${esc(saludo)}, ${esc(first)}</h1>
+            <p class="text-xs sm:text-sm text-slate-200/85 mt-2 max-w-xl leading-relaxed">${esc(heroSub)}</p>
+            <div class="flex items-center gap-2 mt-4 text-[11px] font-bold text-cyan-100/90"><span class="px-2.5 py-1 rounded-full bg-white/10 border border-white/10">${esc(ROLE_LABEL[role()] || role())}</span><span class="truncate">${esc(p.email || '')}</span></div>
           </div>
-          <div class="text-xs sm:text-sm text-cyan-100/85 font-semibold capitalize">${esc(fecha)}</div>
-          <h1 class="text-2xl sm:text-4xl font-black tracking-tight mt-1 leading-tight">${esc(saludo)}, ${esc(first)}</h1>
-          <p class="text-xs sm:text-sm text-slate-200/85 mt-2 max-w-xl leading-relaxed">${esc(heroSub)}</p>
-          <div class="flex items-center gap-2 mt-4 text-[11px] font-bold text-cyan-100/90"><span class="px-2.5 py-1 rounded-full bg-white/10 border border-white/10">${esc(ROLE_LABEL[role()] || role())}</span><span class="truncate">${esc(p.email || '')}</span></div>
+          <button type="button" onclick="App.go('perfil')" class="shrink-0 active:scale-95 transition" title="Mi Perfil">
+            ${avatarHtml('w-16 h-16 sm:w-20 sm:h-20 rounded-3xl text-2xl', 'ring-4 ring-white/20 shadow-xl')}
+          </button>
         </div>
       </section>
       <section><div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">${vitals.map(vitalCard).join('')}</div></section>
@@ -915,11 +951,166 @@
       return `<section class="card p-4 sm:p-5"><h2 class="text-sm font-extrabold text-principal mb-3 flex items-center gap-2">${esc(g.group)}</h2><div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">${items.map((it) => `<button type="button" data-hub="${it.id}" onclick="App.go('${it.id}')" class="rounded-2xl border border-borde bg-slate-50/70 p-3 text-left flex items-center gap-3 hover:bg-azulSuave transition"><span class="w-10 h-10 rounded-xl bg-white grid place-items-center text-xl shadow-soft shrink-0">${ICONO[it.id] || '•'}</span><span class="min-w-0"><span class="block text-[12px] font-extrabold text-principal leading-tight">${esc(it.label)}</span></span></button>`).join('')}</div></section>`;
     }).join('');
     return `<div class="space-y-4">
-      <section class="hero-marino rounded-[28px] p-5 sm:p-6 text-white relative overflow-hidden"><div class="absolute -right-8 -top-12 w-44 h-44 rounded-full bg-cyan-400/20 blur-2xl"></div><div class="relative flex items-center gap-4"><div class="w-14 h-14 rounded-2xl bg-white/15 border border-white/20 grid place-items-center text-2xl font-black">${esc(String(state.perfil?.nombre || '?').charAt(0).toUpperCase())}</div><div class="min-w-0"><div class="font-extrabold text-lg truncate">${esc(state.perfil?.nombre || '')}</div><div class="text-xs text-cyan-100/85 font-semibold truncate">${esc(ROLE_LABEL[role()] || '')}${myDepto() ? ` · Depto. ${esc(myDepto())}` : ''} · ${esc(state.perfil?.email || '')}</div></div></div><div class="relative flex flex-wrap gap-2 mt-4"><button type="button" class="glass rounded-xl px-3.5 py-2 text-xs font-bold" onclick="App.refreshData()">↻ Actualizar datos</button><button type="button" class="rounded-xl px-3.5 py-2 text-xs font-bold bg-rose-500/25 text-rose-100 border border-rose-300/20" onclick="App.askLogout()">Cerrar sesión</button></div></section>
+      <section class="hero-marino rounded-[28px] p-5 sm:p-6 text-white relative overflow-hidden"><div class="absolute -right-8 -top-12 w-44 h-44 rounded-full bg-cyan-400/20 blur-2xl"></div><div class="relative flex items-center gap-4"><button type="button" onclick="App.go('perfil')" class="shrink-0 active:scale-95 transition" title="Mi Perfil">${avatarHtml('w-14 h-14 rounded-2xl text-2xl', 'bg-white/15 border border-white/20')}</button><div class="min-w-0"><div class="font-extrabold text-lg truncate">${esc(state.perfil?.nombre || '')}</div><div class="text-xs text-cyan-100/85 font-semibold truncate">${esc(ROLE_LABEL[role()] || '')}${myDepto() ? ` · Depto. ${esc(myDepto())}` : ''} · ${esc(state.perfil?.email || '')}</div></div></div><div class="relative flex flex-wrap gap-2 mt-4"><button type="button" class="glass rounded-xl px-3.5 py-2 text-xs font-bold" onclick="App.go('perfil')">👤 Mi Perfil</button><button type="button" class="glass rounded-xl px-3.5 py-2 text-xs font-bold" onclick="App.refreshData()">↻ Actualizar datos</button><button type="button" class="rounded-xl px-3.5 py-2 text-xs font-bold bg-rose-500/25 text-rose-100 border border-rose-300/20" onclick="App.askLogout()">Cerrar sesión</button></div></section>
       <div class="rounded-2xl bg-azulSuave/70 border border-azulDemoBorde/50 px-4 py-3 text-xs text-primarioOscuro font-semibold">✨ <b>Gestión y más</b> · Todos los módulos disponibles para tu rol. En la app instalada en iPhone también puedes usar esta pantalla como menú principal.</div>
       ${groups}
       <p class="text-center text-[11px] text-secundario pt-1">La Mar 2020 · Punta Hermosa · Datos protegidos con Supabase</p>
     </div>`;
+  }
+
+  /* ============================ MI PERFIL ============================ */
+  function pagePerfil() {
+    const p = state.perfil || {};
+    const rolLabel = ROLE_LABEL[p.rol] || p.rol || '';
+    return `<div class="space-y-5">
+      <section class="hero-marino rounded-[28px] p-5 sm:p-7 text-white relative overflow-hidden shadow-card">
+        <div class="absolute -right-10 -top-16 w-56 h-56 rounded-full bg-cyan-400/20 blur-2xl"></div>
+        <div class="absolute right-24 -bottom-20 w-48 h-48 rounded-full bg-indigo-400/20 blur-2xl"></div>
+        <div class="relative flex flex-col sm:flex-row sm:items-center gap-5">
+          <div class="relative shrink-0 self-start">
+            ${avatarHtml('w-24 h-24 rounded-3xl text-3xl', 'ring-4 ring-white/20 shadow-xl')}
+            <button type="button" onclick="document.getElementById('perfil-foto-input')?.click()" class="absolute -bottom-2 -right-2 w-9 h-9 rounded-full bg-white text-primario shadow-lg grid place-items-center text-base" title="Cambiar foto">📷</button>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[11px] font-extrabold uppercase tracking-[0.16em] text-cyan-200/80">Mi cuenta</div>
+            <h2 class="text-xl sm:text-2xl font-black truncate mt-0.5">${esc(p.nombre || '')}</h2>
+            <p class="text-xs sm:text-sm text-cyan-100/85 font-semibold mt-1 break-all">${esc(rolLabel)}${p.depto ? ` · Depto. ${esc(p.depto)}` : ''} · ${esc(p.email || '')}</p>
+            <div class="flex flex-wrap gap-2 mt-4">
+              <button type="button" class="glass rounded-xl px-3.5 py-2 text-xs font-bold" onclick="document.getElementById('perfil-foto-input')?.click()">📷 Cambiar foto</button>
+            </div>
+            <input id="perfil-foto-input" type="file" accept="image/*" class="hidden" onchange="App.subirFotoPerfil(this)">
+            <p class="text-[11px] text-cyan-100/70 mt-2">La foto se recorta en cuadrado y se guarda de forma privada en tu perfil.</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="grid lg:grid-cols-2 gap-4">
+        <form id="perfil-form" class="card p-5 space-y-4" onsubmit="event.preventDefault(); App.guardarPerfil(this)">
+          <div>
+            <h3 class="text-base font-extrabold text-principal flex items-center gap-2">📝 Datos personales</h3>
+            <p class="text-xs text-secundario mt-0.5">Actualiza tu nombre y tu número de contacto.</p>
+          </div>
+          ${inp('nombre', 'Nombre completo', { value: p.nombre || '', placeholder: 'Nombres y apellidos', attrs: 'autocomplete="name" required' })}
+          ${inp('telefono', 'Teléfono / WhatsApp', { value: p.telefono || '', placeholder: 'Ej. 999 999 999', attrs: 'autocomplete="tel" inputmode="tel"' })}
+          <div class="grid sm:grid-cols-2 gap-3">
+            ${inp('email', 'Correo electrónico', { value: p.email || '', attrs: 'readonly' })}
+            ${inp('depto', 'Departamento', { value: p.depto || 'Sin departamento', attrs: 'readonly' })}
+          </div>
+          <p class="text-[11px] text-secundario leading-relaxed">Tu correo, rol y departamento los gestiona administración. Si necesitas corregirlos, contacta a conserjería.</p>
+          <div class="flex justify-end pt-1"><button type="submit" class="btn-primary px-5 py-2.5">Guardar cambios</button></div>
+        </form>
+
+        <div class="card p-5 space-y-4">
+          <div>
+            <h3 class="text-base font-extrabold text-principal flex items-center gap-2">🔒 Seguridad</h3>
+            <p class="text-xs text-secundario mt-0.5">Protege tu acceso a la comunidad.</p>
+          </div>
+          <div class="rounded-2xl bg-slate-50 border border-borde p-4 flex items-center gap-3">
+            <span class="w-10 h-10 rounded-xl bg-azulSuave grid place-items-center text-lg shrink-0">🔑</span>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-extrabold text-principal">Contraseña</div>
+              <div class="text-xs text-secundario mt-0.5">Cambia tu contraseña cuando lo necesites. Mínimo 6 caracteres.</div>
+            </div>
+          </div>
+          <button type="button" class="btn-soft w-full py-2.5" onclick="App.openPasswordModal()">Cambiar contraseña</button>
+          <div class="rounded-2xl bg-slate-50 border border-borde p-4 text-xs text-secundario leading-relaxed">
+            <div class="font-extrabold text-principal text-sm mb-1">Resumen de tu cuenta</div>
+            <div><b class="text-principal">Rol:</b> ${esc(rolLabel)}</div>
+            ${p.depto ? `<div><b class="text-principal">Departamento:</b> ${esc(p.depto)}</div>` : ''}
+            <div><b class="text-principal">Correo:</b> <span class="break-all">${esc(p.email || '')}</span></div>
+            <div><b class="text-principal">Teléfono:</b> ${esc(p.telefono || 'No registrado')}</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+  function comprimirImagenPerfil(file, max = 512, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      if (!file || !String(file.type || '').startsWith('image/')) return reject(new Error('Selecciona una imagen válida.'));
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error('No se pudo leer la imagen.');
+          const lado = Math.min(w, h);
+          const sx = (w - lado) / 2, sy = (h - lado) / 2;
+          const out = Math.min(max, lado);
+          const canvas = document.createElement('canvas');
+          canvas.width = out; canvas.height = out;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out, out);
+          ctx.drawImage(img, sx, sy, lado, lado, 0, 0, out, out);
+          URL.revokeObjectURL(url);
+          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo procesar la imagen.')), 'image/jpeg', quality);
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la imagen.')); };
+      img.src = url;
+    });
+  }
+  async function subirFotoPerfil(input) {
+    const file = input?.files?.[0];
+    if (!file || !state.perfil) return;
+    const path = `perfiles/${uid()}.jpg`;
+    try {
+      toast('Optimizando foto…', 'warn');
+      const blob = await comprimirImagenPerfil(file);
+      const { error: upErr } = await sb.storage.from(BUCKET).upload(path, blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '3600' });
+      if (upErr) throw new Error('No se pudo subir la foto: ' + upErr.message);
+      const { error: dbErr } = await sb.from('perfiles').update({ foto_url: path }).eq('id', uid());
+      if (dbErr) throw dbErr;
+      state.perfil.foto_url = path;
+      state.signed.delete(path);
+      state.avatarVer = Date.now();
+      const row = (state.data.perfiles || []).find((x) => x.id === uid()); if (row) row.foto_url = path;
+      await logEvent('Perfil', `${state.perfil.nombre} actualizó su foto de perfil`);
+      toast('Foto de perfil actualizada');
+      buildShell(); renderPage({ preserve: false });
+    } catch (err) {
+      console.error(err);
+      toast(err?.message || 'No se pudo actualizar la foto de perfil', 'error');
+    } finally { if (input) input.value = ''; }
+  }
+  async function guardarPerfil(form) {
+    if (!form || !state.perfil) return;
+    const fd = new FormData(form);
+    const nombre = formVal(fd, 'nombre');
+    const telefono = formVal(fd, 'telefono');
+    if (!nombre) { toast('Ingresa tu nombre completo.', 'error'); return; }
+    if (telefono && !/^[0-9+\s().-]{6,20}$/.test(telefono)) { toast('Ingresa un teléfono válido (solo números y símbolos permitidos).', 'error'); return; }
+    const btn = form.querySelector('button[type="submit"]');
+    setBtn(btn, true, 'Guardando…');
+    try {
+      const { error } = await sb.from('perfiles').update({ nombre, telefono: telefono || null }).eq('id', uid());
+      if (error) throw error;
+      state.perfil.nombre = nombre;
+      state.perfil.telefono = telefono;
+      const row = (state.data.perfiles || []).find((x) => x.id === uid()); if (row) { row.nombre = nombre; row.telefono = telefono || null; }
+      await logEvent('Perfil', `${nombre} actualizó sus datos personales`);
+      toast('Datos actualizados');
+      buildShell(); renderPage({ preserve: false });
+    } catch (err) {
+      console.error(err);
+      toast(err?.message || 'No se pudieron guardar los cambios', 'error');
+      if (btn && document.body.contains(btn)) setBtn(btn, false, 'Guardar cambios');
+    }
+  }
+  function openPasswordModal() {
+    if (!state.perfil) return;
+    openModal({
+      title: 'Cambiar contraseña', size: 'sm', submitText: 'Actualizar contraseña',
+      html: `<p class="text-sm text-secundario">Ingresa tu nueva contraseña (mínimo 6 caracteres).</p>${inp('p1', 'Nueva contraseña', { type: 'password', attrs: 'autocomplete="new-password"' })}${inp('p2', 'Repetir contraseña', { type: 'password', attrs: 'autocomplete="new-password"' })}`,
+      onSubmit: async (fd) => {
+        const p1 = String(fd.get('p1') || ''), p2 = String(fd.get('p2') || '');
+        if (p1.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres.');
+        if (p1 !== p2) throw new Error('Las contraseñas no coinciden.');
+        const { error } = await sb.auth.updateUser({ password: p1 });
+        if (error) throw error;
+        await logEvent('Perfil', `${state.perfil?.nombre || 'Usuario'} cambió su contraseña`);
+        toast('Contraseña actualizada');
+      }
+    });
   }
 
   /* ============================ UI FILTER HELPERS ============================ */
@@ -2625,6 +2816,8 @@
   window.App = {
     go, loginView,
     askLogout, refreshData,
+    // Mi Perfil
+    guardarPerfil, subirFotoPerfil, openPasswordModal,
     // Paquetes
     setPaqFilter, openPaqueteModal, paqDeptoChange, entregarPaquete, confirmarPaquete, autorizarRecojo, waPaquete,
     // Visitas

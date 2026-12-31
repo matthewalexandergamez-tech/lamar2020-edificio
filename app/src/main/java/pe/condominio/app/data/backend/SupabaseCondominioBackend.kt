@@ -122,12 +122,13 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
 
             // Sin red se usa el último perfil guardado en el dispositivo para conservar la sesión
             // y poder subir la cola offline en cuanto vuelva la conexión.
-            val usuario = perfil?.aUsuario() ?: if (sinRed) leerUsuarioCache(userId) else null
-            if (usuario == null) {
+            val usuarioBase = perfil?.aUsuario() ?: if (sinRed) leerUsuarioCache(userId) else null
+            if (usuarioBase == null) {
                 if (!sinRed) runCatching { supabase.auth.signOut() }
                 _cargando.value = false
                 return
             }
+            val usuario = if (!sinRed) prepararFotoPerfil(usuarioBase) else usuarioBase
             guardarUsuarioCache(usuario)
 
             if (!sinRed) {
@@ -188,7 +189,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 return "Tu cuenta no figura en el padrón del edificio. Pide al conserje que te registre."
             }
 
-            val usuario = perfil.aUsuario()
+            val usuario = prepararFotoPerfil(perfil.aUsuario())
             guardarUsuarioCache(usuario)
             cargarDatos()
             if (usuario.rol == Rol.INQUILINO && !tieneAccesoInquilino(usuario)) {
@@ -256,7 +257,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
                 return "Ese correo no figura en el padrón del edificio. Pide al conserje que te registre."
             }
 
-            val usuario = perfil.aUsuario()
+            val usuario = prepararFotoPerfil(perfil.aUsuario())
             guardarUsuarioCache(usuario)
             registrarEvento("Acceso", "Activó su cuenta de ${usuario.rol.label} ($correoLimpio)")
             cargarDatos()
@@ -284,6 +285,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             .putString(CACHE_EMAIL, usuario.email)
             .putString(CACHE_ROL, usuario.rol.label)
             .putString(CACHE_DEPTO, usuario.depto)
+            .putString(CACHE_FOTO_URL, usuario.fotoUrl)
+            .putString(CACHE_TELEFONO, usuario.telefono)
             .apply()
     }
 
@@ -293,6 +296,10 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         val rol = Rol.fromKey(prefs.getString(CACHE_ROL, null).orEmpty()) ?: return null
         val nombre = prefs.getString(CACHE_NOMBRE, null)?.takeIf { it.isNotBlank() } ?: return null
         val email = prefs.getString(CACHE_EMAIL, null).orEmpty()
+        val fotoUrl = prefs.getString(CACHE_FOTO_URL, null)?.takeIf { it.isNotBlank() }
+        val archivoLocal = fotoUrl?.let { rutaLocalFotoPerfil(it) }?.takeIf {
+            PhotoManager.archivoDeFoto(appContext, it).exists()
+        }
         return Usuario(
             id = userId,
             nombre = nombre,
@@ -300,7 +307,35 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             password = "",
             rol = rol,
             depto = prefs.getString(CACHE_DEPTO, null),
+            fotoUrl = fotoUrl,
+            telefono = prefs.getString(CACHE_TELEFONO, null),
+            fotoArchivo = archivoLocal,
         )
+    }
+
+    /** Nombre estable en la caché local para la foto de perfil de una ruta de Storage. */
+    private fun rutaLocalFotoPerfil(storagePath: String): String =
+        "perfil_${abs(storagePath.hashCode())}.jpg"
+
+    /** Descarga la foto de perfil a la caché local (una vez) para mostrarla sin red. */
+    private suspend fun prepararFotoPerfil(usuario: Usuario, forzarDescarga: Boolean = false): Usuario {
+        val path = usuario.fotoUrl?.takeIf { it.isNotBlank() } ?: return usuario.copy(fotoArchivo = null)
+        val nombreLocal = rutaLocalFotoPerfil(path)
+        val archivo = PhotoManager.archivoDeFoto(appContext, nombreLocal)
+        if (forzarDescarga || !archivo.exists()) {
+            try {
+                val bytes = supabase.storage.from(BUCKET_FOTOS).downloadAuthenticated(path)
+                if (!PhotoManager.guardarBytes(appContext, bytes, nombreLocal)) {
+                    return usuario.copy(fotoArchivo = null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo descargar la foto de perfil $path", e)
+                return usuario.copy(fotoArchivo = null)
+            }
+        }
+        return usuario.copy(fotoArchivo = nombreLocal, fotoVersion = System.currentTimeMillis())
     }
 
     private fun limpiarUsuarioCache() {
@@ -1047,6 +1082,117 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
             registrarEvento("Usuario", "Creó cuenta manual (${rol.label}) para $correoLimpio")
             recargarSilencioso()
             true
+        }
+    }
+
+    /* ============ MI PERFIL ============ */
+
+    override suspend fun actualizarPerfil(nombre: String, telefono: String): Boolean {
+        val usuario = _sesion.value ?: return false
+        val nombreLimpio = nombre.trim()
+        if (nombreLimpio.isBlank()) return false
+        val telefonoLimpio = telefono.trim().takeIf { it.isNotBlank() }
+        return try {
+            val actualizado = supabase.postgrest.from("perfiles").update(
+                {
+                    set("nombre", nombreLimpio)
+                    if (telefonoLimpio != null) set("telefono", telefonoLimpio) else setToNull("telefono")
+                },
+            ) {
+                select()
+                filter { eq("id", usuario.id) }
+            }.decodeSingle<PerfilDto>()
+            val nuevoUsuario = usuario.copy(
+                nombre = actualizado.nombre,
+                telefono = actualizado.telefono,
+            )
+            _sesion.value = nuevoUsuario
+            guardarUsuarioCache(nuevoUsuario)
+            _data.value = _data.value.copy(
+                usuarios = _data.value.usuarios.map {
+                    if (it.id == usuario.id) {
+                        it.copy(nombre = actualizado.nombre, telefono = actualizado.telefono)
+                    } else {
+                        it
+                    }
+                },
+            )
+            registrarEvento("Perfil", "${usuario.nombre} actualizó sus datos personales")
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo actualizar el perfil", e)
+            false
+        }
+    }
+
+    override suspend fun actualizarFotoPerfil(foto: FotoIncidencia): Boolean {
+        val usuario = _sesion.value ?: return false
+        val nombre = File(foto.archivo).name
+        if (nombre.isBlank()) return false
+        val archivo = PhotoManager.archivoDeFoto(appContext, nombre)
+        if (!archivo.exists()) return false
+        val path = "perfiles/${usuario.id}.jpg"
+        return try {
+            val bytes = archivo.readBytes()
+            supabase.storage.from(BUCKET_FOTOS).upload(path, bytes) {
+                upsert = true
+            }
+            supabase.postgrest.from("perfiles").update(
+                { set("foto_url", path) },
+            ) {
+                select()
+                filter { eq("id", usuario.id) }
+            }.decodeSingle<PerfilDto>()
+            val nombreLocal = rutaLocalFotoPerfil(path)
+            PhotoManager.guardarBytes(appContext, bytes, nombreLocal)
+            val nuevoUsuario = usuario.copy(
+                fotoUrl = path,
+                fotoArchivo = nombreLocal,
+                fotoVersion = System.currentTimeMillis(),
+            )
+            _sesion.value = nuevoUsuario
+            guardarUsuarioCache(nuevoUsuario)
+            _data.value = _data.value.copy(
+                usuarios = _data.value.usuarios.map {
+                    if (it.id == usuario.id) it.copy(fotoUrl = path) else it
+                },
+            )
+            registrarEvento("Perfil", "${usuario.nombre} actualizó su foto de perfil")
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo actualizar la foto de perfil", e)
+            false
+        }
+    }
+
+    override suspend fun cambiarPassword(actual: String, nueva: String): String? {
+        val usuario = _sesion.value ?: return "Sesión no disponible."
+        if (nueva.length < 6) return "La nueva contraseña debe tener al menos 6 caracteres."
+        if (actual.isBlank()) return "Ingresa tu contraseña actual."
+        if (usuario.email.isBlank()) return "Tu cuenta no tiene correo asociado."
+        return try {
+            // Verifica la contraseña actual volviendo a autenticar con el correo de la cuenta.
+            supabase.auth.signInWith(Email) {
+                email = usuario.email
+                password = actual
+            }
+            supabase.auth.updateUser { password = nueva }
+            registrarEvento("Perfil", "${usuario.nombre} cambió su contraseña")
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo cambiar la contraseña", e)
+            val mensaje = e.message.orEmpty()
+            if (mensaje.contains("Invalid login credentials", ignoreCase = true)) {
+                "La contraseña actual no es correcta."
+            } else {
+                "No se pudo cambiar la contraseña. Revisa tu conexión e inténtalo de nuevo."
+            }
         }
     }
 
@@ -2935,6 +3081,8 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         password = "",
         rol = Rol.fromKey(rol) ?: Rol.PROPIETARIO,
         depto = depto,
+        fotoUrl = fotoUrl,
+        telefono = telefono,
     )
 
     private fun DepartamentoDto.aDepartamento(integrantes: List<Integrante> = emptyList()): Departamento =
@@ -2999,5 +3147,7 @@ class SupabaseCondominioBackend(context: Context) : CondominioBackend {
         private const val CACHE_EMAIL = "email"
         private const val CACHE_ROL = "rol"
         private const val CACHE_DEPTO = "depto"
+        private const val CACHE_FOTO_URL = "foto_url"
+        private const val CACHE_TELEFONO = "telefono"
     }
 }

@@ -12,6 +12,8 @@ data class PerfilDto(
     val email: String,
     val rol: String,
     val depto: String? = null,
+    @SerialName("foto_url") val fotoUrl: String? = null,
+    val telefono: String? = null,
 )
 
 @Serializable

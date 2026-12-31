@@ -61,6 +61,17 @@ interface CondominioBackend {
         depto: String?,
     ): Boolean
 
+    /* ============ MI PERFIL ============ */
+
+    /** Actualiza nombre y teléfono del usuario autenticado. */
+    suspend fun actualizarPerfil(nombre: String, telefono: String): Boolean
+
+    /** Sube (o reemplaza) la foto de perfil y la asocia al usuario autenticado. */
+    suspend fun actualizarFotoPerfil(foto: FotoIncidencia): Boolean
+
+    /** Cambia la contraseña del usuario autenticado. Devuelve mensaje de error o null si tuvo éxito. */
+    suspend fun cambiarPassword(actual: String, nueva: String): String?
+
     suspend fun registrarPaquete(
         depto: String,
         tipo: TipoPaquete,

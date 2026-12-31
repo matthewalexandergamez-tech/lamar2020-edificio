@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -99,6 +100,7 @@ import pe.condominio.app.data.model.AppData
 import pe.condominio.app.data.model.Usuario
 import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AppCard
+import pe.condominio.app.ui.components.AvatarPerfil
 import pe.condominio.app.ui.components.RoleBadge
 import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.screens.AnunciosScreen
@@ -113,6 +115,7 @@ import pe.condominio.app.ui.screens.InventarioScreen
 import pe.condominio.app.ui.screens.MantenimientosScreen
 import pe.condominio.app.ui.screens.MantenimientosTecnicosScreen
 import pe.condominio.app.ui.screens.MedidoresScreen
+import pe.condominio.app.ui.screens.MiPerfilScreen
 import pe.condominio.app.ui.screens.PadronScreen
 import pe.condominio.app.ui.screens.PanelScreen
 import pe.condominio.app.ui.screens.PaquetesScreen
@@ -393,6 +396,9 @@ fun MainScaffold(
                         onNavigate = { destino -> navegarA(destino.route) },
                     )
                 }
+                composable(AppDestination.PERFIL.route) {
+                    MiPerfilScreen(sesion = sesion, viewModel = viewModel)
+                }
                 composable(AppDestination.PAQUETES.route) {
                     PaquetesScreen(data = data, sesion = sesion, viewModel = viewModel)
                 }
@@ -582,6 +588,57 @@ private fun DrawerContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
+            val esPerfil = rutaActual == AppDestination.PERFIL.route
+            NavigationDrawerItem(
+                label = {
+                    Text(
+                        text = AppDestination.PERFIL.label,
+                        fontWeight = if (esPerfil) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                },
+                selected = esPerfil,
+                onClick = { onNavigate(AppDestination.PERFIL) },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                colors = NavigationDrawerItemDefaults.colors(
+                    selectedContainerColor = Color.Transparent,
+                    selectedTextColor = Color.White,
+                    selectedIconColor = Color.White,
+                    unselectedContainerColor = Color.Transparent,
+                    unselectedTextColor = TextoMenu,
+                    unselectedIconColor = TextoMenuSuave,
+                ),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp)
+                    .then(
+                        if (esPerfil) {
+                            Modifier.drawBehind {
+                                drawRoundRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(
+                                            LuminanciaCian.copy(alpha = 0.36f),
+                                            LuminanciaIndigo.copy(alpha = 0.30f),
+                                        ),
+                                    ),
+                                    cornerRadius = CornerRadius(
+                                        size.height / 2f,
+                                        size.height / 2f,
+                                    ),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+            Spacer(Modifier.height(6.dp))
             grupos.forEach { (grupo, destinos) ->
                 val abierto = grupo in expandidos
                 val rotacion by animateFloatAsState(
@@ -688,27 +745,44 @@ private fun DrawerContent(
 
         Spacer(Modifier.height(10.dp))
         Surface(
+            onClick = { onNavigate(AppDestination.PERFIL) },
             color = AzulNocheClaro,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = sesion.nombre,
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AvatarPerfil(
+                    nombre = sesion.nombre,
+                    fotoArchivo = sesion.fotoArchivo,
+                    version = sesion.fotoVersion,
+                    tamano = 42.dp,
+                    borde = Color.White.copy(alpha = 0.35f),
+                    acento = Color(0xFF7DD3FC),
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoleBadge(sesion.rol.label)
-                    if (!sesion.depto.isNullOrBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Depto. ${sesion.depto}",
-                            color = TextoMenu,
-                            fontSize = 13.sp,
-                        )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = sesion.nombre,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RoleBadge(sesion.rol.label)
+                        if (!sesion.depto.isNullOrBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Depto. ${sesion.depto}",
+                                color = TextoMenu,
+                                fontSize = 13.sp,
+                            )
+                        }
                     }
                 }
             }

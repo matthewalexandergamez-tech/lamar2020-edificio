@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OutdoorGrill
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Speed
@@ -46,6 +47,12 @@ enum class AppDestination(
         route = "panel",
         label = "Panel",
         icon = Icons.Rounded.Home,
+        roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
+    ),
+    PERFIL(
+        route = "perfil",
+        label = "Mi Perfil",
+        icon = Icons.Rounded.Person,
         roles = setOf(Rol.ADMIN, Rol.CONSERJE, Rol.PROPIETARIO, Rol.INQUILINO),
     ),
     PAQUETES(

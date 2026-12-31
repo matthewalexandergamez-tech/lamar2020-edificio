@@ -206,6 +206,58 @@ class CondominioRepository(context: Context) {
         return null
     }
 
+    /* ============ MI PERFIL ============ */
+
+    fun actualizarPerfil(nombre: String, telefono: String): Boolean {
+        val actual = _sesion.value ?: return false
+        val nombreLimpio = nombre.trim().ifBlank { return false }
+        val telefonoLimpio = telefono.trim().takeIf { it.isNotBlank() }
+        val actualizado = actual.copy(
+            nombre = nombreLimpio,
+            telefono = telefonoLimpio,
+            fotoVersion = System.currentTimeMillis(),
+        )
+        actualizar { datos ->
+            datos.copy(usuarios = datos.usuarios.map { if (it.id == actual.id) actualizado else it })
+        }
+        _sesion.value = actualizado
+        registrarEvento("Perfil", "${actual.nombre} actualizó sus datos personales")
+        persistir()
+        return true
+    }
+
+    fun actualizarFotoPerfil(archivo: String?): Boolean {
+        val actual = _sesion.value ?: return false
+        val actualizado = actual.copy(
+            fotoArchivo = archivo,
+            fotoUrl = archivo?.let { "local://$it" },
+            fotoVersion = System.currentTimeMillis(),
+        )
+        actualizar { datos ->
+            datos.copy(usuarios = datos.usuarios.map { if (it.id == actual.id) actualizado else it })
+        }
+        _sesion.value = actualizado
+        registrarEvento("Perfil", "${actual.nombre} actualizó su foto de perfil")
+        persistir()
+        return true
+    }
+
+    fun cambiarPassword(actualPass: String, nueva: String): String? {
+        val actual = _sesion.value ?: return "Sesión no disponible."
+        if (nueva.length < 6) return "La nueva contraseña debe tener al menos 6 caracteres."
+        if (actual.password.isNotEmpty() && actual.password != actualPass) {
+            return "La contraseña actual no es correcta."
+        }
+        val actualizado = actual.copy(password = nueva)
+        actualizar { datos ->
+            datos.copy(usuarios = datos.usuarios.map { if (it.id == actual.id) actualizado else it })
+        }
+        _sesion.value = actualizado
+        registrarEvento("Perfil", "${actual.nombre} cambió su contraseña")
+        persistir()
+        return null
+    }
+
     /* ============ PADRÓN DE RESIDENTES ============ */
 
     fun guardarDepartamento(departamento: Departamento): Boolean {

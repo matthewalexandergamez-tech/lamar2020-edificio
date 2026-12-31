@@ -74,6 +74,15 @@ class LocalCondominioBackend(context: Context) : CondominioBackend {
         depto: String?,
     ): Boolean = repo.crearUsuario(nombre, email, password, rol, depto)
 
+    override suspend fun actualizarPerfil(nombre: String, telefono: String): Boolean =
+        repo.actualizarPerfil(nombre, telefono)
+
+    override suspend fun actualizarFotoPerfil(foto: FotoIncidencia): Boolean =
+        repo.actualizarFotoPerfil(foto.archivo)
+
+    override suspend fun cambiarPassword(actual: String, nueva: String): String? =
+        repo.cambiarPassword(actual, nueva)
+
     override suspend fun registrarPaquete(
         depto: String,
         tipo: TipoPaquete,

@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import pe.condominio.app.R
 import pe.condominio.app.data.model.AppData
+import pe.condominio.app.ui.components.AvatarPerfil
 import pe.condominio.app.data.model.EstadoAcceso
 import pe.condominio.app.data.model.EstadoChecklist
 import pe.condominio.app.data.model.EstadoCompra
@@ -574,6 +575,7 @@ fun PanelScreen(
                 sesion = sesion,
                 vitales = vitales,
                 onOpenMenu = onOpenMenu,
+                onOpenPerfil = { onNavigate(AppDestination.PERFIL) },
             )
         }
 
@@ -871,6 +873,7 @@ private fun PanelHero(
     sesion: Usuario,
     vitales: List<VitalCardData>,
     onOpenMenu: () -> Unit,
+    onOpenPerfil: () -> Unit,
 ) {
     val saludo = remember { saludoSegunHora(LocalTime.now().hour) }
     val fecha = remember { fechaActualLarga() }
@@ -933,6 +936,23 @@ private fun PanelHero(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenPerfil),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AvatarPerfil(
+                        nombre = sesion.nombre,
+                        fotoArchivo = sesion.fotoArchivo,
+                        version = sesion.fotoVersion,
+                        tamano = 40.dp,
+                        borde = Color.White.copy(alpha = 0.5f),
+                        acento = Color(0xFF7DD3FC),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
                 IconButton(
                     onClick = onOpenMenu,
                     modifier = Modifier

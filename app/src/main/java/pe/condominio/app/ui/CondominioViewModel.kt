@@ -292,6 +292,32 @@ class CondominioViewModel(application: Application) : AndroidViewModel(applicati
         backend.crearUsuario(nombre, email, password, rol, depto)
     }
 
+    /* ============ MI PERFIL ============ */
+
+    fun actualizarPerfil(nombre: String, telefono: String, onResult: (Boolean) -> Unit) =
+        ejecutarBooleano("actualizarPerfil", onResult) {
+            backend.actualizarPerfil(nombre, telefono)
+        }
+
+    fun actualizarFotoPerfil(foto: FotoIncidencia, onResult: (Boolean) -> Unit = {}) =
+        ejecutarBooleano("actualizarFotoPerfil", onResult) {
+            backend.actualizarFotoPerfil(foto)
+        }
+
+    fun cambiarPassword(actual: String, nueva: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val error = try {
+                withContext(Dispatchers.IO) { backend.cambiarPassword(actual, nueva) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "cambiarPassword falló", e)
+                "No se pudo cambiar la contraseña. Revisa tu conexión e inténtalo de nuevo."
+            }
+            onResult(error)
+        }
+    }
+
     /* ============ RUTINAS PRIVADAS DEL CONSERJE (solo local) ============ */
 
     private fun esConserje(): Boolean = backend.sesion.value?.rol == pe.condominio.app.data.model.Rol.CONSERJE
