@@ -1,4 +1,4 @@
-package pe.condominio.app.ui.screens
+﻿package pe.condominio.app.ui.screens
 
 import android.app.Activity
 import android.content.Context
@@ -65,7 +65,7 @@ import pe.condominio.app.ui.theme.TextoSecundario
 private data class CuentaDemo(val rol: String, val email: String, val clave: String)
 
 private val cuentasDemo = listOf(
-    CuentaDemo("admin", "admin@edificio.pe", "admin123"),
+    CuentaDemo("admin", "tu.correo@gmail.com", "admin123"),
     CuentaDemo("conserje", "conserje@edificio.pe", "conserje123"),
     CuentaDemo("propietario", "propietario@edificio.pe", "propietario123"),
     CuentaDemo("inquilino", "inquilino@edificio.pe", "inquilino123"),
@@ -183,7 +183,7 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                             viewModel.limpiarErrorLogin()
                         },
                         label = "Correo",
-                        placeholder = "admin@edificio.pe",
+                        placeholder = "tu.correo@gmail.com",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
@@ -251,45 +251,6 @@ fun LoginScreen(viewModel: CondominioViewModel) {
                             .padding(vertical = 4.dp),
                     )
 
-                    if (!modoRegistro) {
-                        Spacer(Modifier.height(18.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(AzulDemoFondo, RoundedCornerShape(12.dp))
-                            .border(1.dp, AzulDemoBorde, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Cuentas demo (toca una para autocompletar):",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PrimarioOscuro,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        cuentasDemo.forEach { cuenta ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        email = cuenta.email
-                                        password = cuenta.clave
-                                        viewModel.limpiarErrorLogin()
-                                    }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RoleBadge(cuenta.rol)
-                                Text(
-                                    text = "  ${cuenta.email} / ${cuenta.clave}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextoPrincipal,
-                                )
-                            }
-                        }
-                    }
-                    }
                 }
             }
         }
