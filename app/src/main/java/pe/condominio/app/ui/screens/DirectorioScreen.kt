@@ -72,6 +72,7 @@ import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
 import pe.condominio.app.ui.components.StatusPill
+import pe.condominio.app.ui.components.UbicacionPickerDialog
 import pe.condominio.app.ui.components.rememberFotoPicker
 import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.TextoPrincipal
@@ -116,6 +117,7 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
     var latitud by rememberSaveable { mutableStateOf("") }
     var longitud by rememberSaveable { mutableStateOf("") }
     var coordsGoogle by rememberSaveable { mutableStateOf("") }
+    var mostrarSelectorMapa by rememberSaveable { mutableStateOf(false) }
     var foto by remember { mutableStateOf<FotoIncidencia?>(null) }
     var lightbox by remember { mutableStateOf<String?>(null) }
 
@@ -134,6 +136,7 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         latitud = ""
         longitud = ""
         coordsGoogle = ""
+        mostrarSelectorMapa = false
         foto = null
     }
 
@@ -156,6 +159,7 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
         latitud = item.latitud?.let { CoordenadasGoogle.formatear(it) }.orEmpty()
         longitud = item.longitud?.let { CoordenadasGoogle.formatear(it) }.orEmpty()
         coordsGoogle = ""
+        mostrarSelectorMapa = false
         foto = item.foto
     }
 
@@ -299,6 +303,12 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                         },
                         label = "Pegar coordenadas de Google Maps",
                         placeholder = "-12.333512, -76.824589 o enlace con @lat,lng",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    PrimaryButton(
+                        texto = "📍 Elegir ubicación en el mapa",
+                        onClick = { mostrarSelectorMapa = true },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -617,6 +627,22 @@ fun DirectorioScreen(data: AppData, sesion: Usuario, viewModel: CondominioViewMo
                 )
             }
         }
+    }
+
+    if (mostrarSelectorMapa) {
+        UbicacionPickerDialog(
+            latInicial = latitud.trim().replace(',', '.').toDoubleOrNull()
+                ?.takeIf { it in -90.0..90.0 },
+            lngInicial = longitud.trim().replace(',', '.').toDoubleOrNull()
+                ?.takeIf { it in -180.0..180.0 },
+            onDismiss = { mostrarSelectorMapa = false },
+            onAceptar = { lat, lng ->
+                latitud = CoordenadasGoogle.formatear(lat)
+                longitud = CoordenadasGoogle.formatear(lng)
+                coordsGoogle = ""
+                mostrarSelectorMapa = false
+            },
+        )
     }
 
     lightbox?.let { archivo ->

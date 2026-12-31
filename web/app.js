@@ -332,6 +332,103 @@
     escuchar(latEl, true);
     escuchar(lngEl, true);
   }
+  function mapPickerHtml() {
+    return `<div class="rounded-2xl border border-borde bg-slate-50 p-3 space-y-2.5" data-map-picker>
+      <button type="button" class="btn-primary w-full !py-2.5" data-map-toggle>📍 Elegir ubicación en el mapa</button>
+      <div class="hidden space-y-2.5" data-map-panel>
+        <div class="relative z-0 w-full h-64 rounded-2xl overflow-hidden border border-borde bg-slate-100" data-map-canvas>
+          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:700;pointer-events:none;filter:drop-shadow(0 4px 6px rgba(15,23,42,.35));">
+            <svg width="40" height="48" viewBox="0 0 24 24" fill="#1F4FD8" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+          </div>
+        </div>
+        <div class="rounded-xl bg-white border border-borde px-3 py-2 text-xs font-bold text-principal text-center" data-map-coords>Lat: —, Lng: —</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" class="btn-soft !py-2.5 !text-xs" data-map-gps>📍 Usar mi ubicación GPS actual</button>
+          <button type="button" class="btn-primary !py-2.5 !text-xs" data-map-ok>Aceptar ubicación</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  function wireMapPicker(form) {
+    const root = form?.querySelector('[data-map-picker]');
+    if (!root || root.dataset.wired === '1') return;
+    root.dataset.wired = '1';
+    const toggleBtn = root.querySelector('[data-map-toggle]');
+    const panel = root.querySelector('[data-map-panel]');
+    const canvas = root.querySelector('[data-map-canvas]');
+    const coordsEl = root.querySelector('[data-map-coords]');
+    const gpsBtn = root.querySelector('[data-map-gps]');
+    const okBtn = root.querySelector('[data-map-ok]');
+    const latEl = form.elements['latitud'], lngEl = form.elements['longitud'];
+    if (!toggleBtn || !panel || !canvas || !coordsEl || !gpsBtn || !okBtn || !latEl || !lngEl) return;
+    let map = null;
+    const fmt = (n) => Number(n).toFixed(6);
+    const actualizarTexto = (lat, lng) => { coordsEl.textContent = `Lat: ${fmt(lat)}, Lng: ${fmt(lng)}`; };
+    const leerValor = (el, fallback) => {
+      const n = Number(String(el.value || '').trim().replace(',', '.'));
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const actualizarDesdeMapa = () => {
+      if (!map) return;
+      const c = map.getCenter();
+      actualizarTexto(c.lat, c.lng);
+    };
+    const initMapa = () => {
+      if (map || !window.L) return;
+      const lat = leerValor(latEl, EDIFICIO.lat), lng = leerValor(lngEl, EDIFICIO.lng);
+      map = L.map(canvas, { zoomControl: true, scrollWheelZoom: true }).setView([lat, lng], 17);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      map.on('move', actualizarDesdeMapa);
+      map.on('moveend', actualizarDesdeMapa);
+      map.on('zoomend', actualizarDesdeMapa);
+      form._pickerMap = map;
+      actualizarTexto(lat, lng);
+      setTimeout(() => { try { map.invalidateSize(); actualizarDesdeMapa(); } catch (e) {} }, 80);
+    };
+    toggleBtn.addEventListener('click', () => {
+      const abrir = panel.classList.contains('hidden');
+      if (!abrir) {
+        panel.classList.add('hidden');
+        toggleBtn.textContent = '📍 Elegir ubicación en el mapa';
+        return;
+      }
+      if (!window.L) { toast('No se pudo cargar el mapa. Revisa tu conexión.', 'error'); return; }
+      panel.classList.remove('hidden');
+      toggleBtn.textContent = '🗺️ Ocultar mapa';
+      initMapa();
+      if (map) {
+        const lat = leerValor(latEl, EDIFICIO.lat), lng = leerValor(lngEl, EDIFICIO.lng);
+        map.setView([lat, lng], 17);
+        actualizarTexto(lat, lng);
+        setTimeout(() => { try { map.invalidateSize(); actualizarTexto(lat, lng); } catch (e) {} }, 80);
+      }
+    });
+    gpsBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) { toast('Tu navegador no permite geolocalización.', 'error'); return; }
+      const txt = gpsBtn.textContent;
+      gpsBtn.disabled = true; gpsBtn.textContent = 'Obteniendo ubicación…';
+      navigator.geolocation.getCurrentPosition((pos) => {
+        gpsBtn.disabled = false; gpsBtn.textContent = txt;
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        if (map) { map.setView([lat, lng], 17); actualizarTexto(lat, lng); }
+        toast('Ubicación GPS centrada en el mapa');
+      }, (err) => {
+        gpsBtn.disabled = false; gpsBtn.textContent = txt;
+        const msg = err && err.code === 1 ? 'Permiso de ubicación denegado. Actívalo en los ajustes del navegador.' : 'No se pudo obtener tu ubicación. Inténtalo de nuevo.';
+        toast(msg, 'error');
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    });
+    okBtn.addEventListener('click', () => {
+      let lat, lng;
+      if (map) { const c = map.getCenter(); lat = c.lat; lng = c.lng; }
+      else { lat = leerValor(latEl, EDIFICIO.lat); lng = leerValor(lngEl, EDIFICIO.lng); }
+      latEl.value = fmt(lat); lngEl.value = fmt(lng);
+      actualizarTexto(lat, lng);
+      panel.classList.add('hidden');
+      toggleBtn.textContent = '📍 Elegir ubicación en el mapa';
+      toast('Ubicación seleccionada');
+    });
+  }
   function comprimirImagenLocal(file, max = 1280, quality = 0.82) {
     return new Promise((resolve, reject) => {
       if (!file || !String(file.type || '').startsWith('image/')) return reject(new Error('Selecciona una imagen válida.'));
@@ -376,7 +473,14 @@
   const formNum = (fd, n) => { const raw = String(fd.get(n) || '').trim(); return raw === '' ? null : Number(raw); };
   const formCoord = (fd, n) => { const raw = String(fd.get(n) || '').trim().replace(',', '.'); return raw === '' ? null : Number(raw); };
   const formBool = (form, n) => !!form.elements[n]?.checked;
-  function closeModal() { $('modal-root').innerHTML = ''; }
+  function closeModal() {
+    const form = $('modal-form');
+    if (form && form._pickerMap) {
+      try { form._pickerMap.remove(); } catch (e) {}
+      form._pickerMap = null;
+    }
+    $('modal-root').innerHTML = '';
+  }
   function openModal(o) {
     const { title, html = '', submitText = 'Guardar', cancelText = 'Cancelar', onSubmit, size = 'md', hideFooter = false, onMount, danger = false } = o;
     const max = size === 'xl' ? 'sm:max-w-2xl' : size === 'lg' ? 'sm:max-w-xl' : size === 'sm' ? 'sm:max-w-sm' : 'sm:max-w-lg';
@@ -1932,8 +2036,8 @@
     const catOpts = `<optgroup label="Local / delivery">${CAT_LOCAL.map((c) => `<option value="${esc(c)}" ${catActual === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup><optgroup label="Servicio del hogar">${CAT_SERVICIO.map((c) => `<option value="${esc(c)}" ${catActual === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`;
     openModal({
       title: d ? 'Editar contacto del directorio' : 'Agregar contacto al directorio', size: 'lg', submitText: d ? 'Guardar cambios' : 'Agregar contacto',
-      html: `${inp('nombre', 'Nombre', { value: d?.nombre || '', placeholder: 'Ej. Restaurante El Muelle' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('tipo', 'Tipo', [['Local / delivery', 'Local / delivery'], ['Servicio del hogar', 'Servicio del hogar']], d?.tipo || 'Local / delivery')}<label class="block"><span class="form-label">Categoría</span><select class="form-input" name="categoria">${catOpts}</select></label></div>${sel('rubro', 'Rubro (para filtros del plano comercial)', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad, delivery…' })}${inp('coords_google', 'Pegar coordenadas de Google Maps', { placeholder: '-12.333512, -76.824589 o enlace con @lat,lng', attrs: 'autocomplete="off"', hint: 'Pega aquí las coordenadas o el enlace de Google Maps y se completarán Latitud y Longitud automáticamente.' })}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud (opcional)', { type: 'text', value: d?.latitud ?? '', placeholder: '-12.3335', attrs: 'inputmode="decimal" autocomplete="off"' })}${inp('longitud', 'Longitud (opcional)', { type: 'text', value: d?.longitud ?? '', placeholder: '-76.8245', attrs: 'inputmode="decimal" autocomplete="off"' })}</div>${fld('Foto del local (opcional)', `<input class="form-input" type="file" name="foto" accept="image/*">`, d?.foto_url ? 'Ya tiene una foto guardada; elige otra para reemplazarla.' : 'Puedes tomarla con la cámara o elegir una imagen de la galería.')}${d?.foto_url ? `<div class="w-full h-36 rounded-2xl overflow-hidden">${photoHtml(d.foto_url, 'w-full h-full object-cover', d.nombre)}</div>` : ''}<p class="text-[11px] text-secundario">💡 También puedes tocar el mapa en <b>Plano comercial</b> para crear un local con coordenadas.</p>${chk('activo', 'Contacto activo', d ? d.activo !== false : true)}`,
-      onMount: (form) => wireCoordsGoogle(form),
+      html: `${inp('nombre', 'Nombre', { value: d?.nombre || '', placeholder: 'Ej. Restaurante El Muelle' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('tipo', 'Tipo', [['Local / delivery', 'Local / delivery'], ['Servicio del hogar', 'Servicio del hogar']], d?.tipo || 'Local / delivery')}<label class="block"><span class="form-label">Categoría</span><select class="form-input" name="categoria">${catOpts}</select></label></div>${sel('rubro', 'Rubro (para filtros del plano comercial)', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad, delivery…' })}${inp('coords_google', 'Pegar coordenadas de Google Maps', { placeholder: '-12.333512, -76.824589 o enlace con @lat,lng', attrs: 'autocomplete="off"', hint: 'Pega aquí las coordenadas o el enlace de Google Maps y se completarán Latitud y Longitud automáticamente.' })}${mapPickerHtml()}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud (opcional)', { type: 'text', value: d?.latitud ?? '', placeholder: '-12.3335', attrs: 'inputmode="decimal" autocomplete="off"' })}${inp('longitud', 'Longitud (opcional)', { type: 'text', value: d?.longitud ?? '', placeholder: '-76.8245', attrs: 'inputmode="decimal" autocomplete="off"' })}</div>${fld('Foto del local (opcional)', `<input class="form-input" type="file" name="foto" accept="image/*">`, d?.foto_url ? 'Ya tiene una foto guardada; elige otra para reemplazarla.' : 'Puedes tomarla con la cámara o elegir una imagen de la galería.')}${d?.foto_url ? `<div class="w-full h-36 rounded-2xl overflow-hidden">${photoHtml(d.foto_url, 'w-full h-full object-cover', d.nombre)}</div>` : ''}<p class="text-[11px] text-secundario">💡 También puedes tocar el mapa en <b>Plano comercial</b> para crear un local con coordenadas.</p>${chk('activo', 'Contacto activo', d ? d.activo !== false : true)}`,
+      onMount: (form) => { wireCoordsGoogle(form); wireMapPicker(form); },
       onSubmit: async (fd, form) => {
         const nombre = formVal(fd, 'nombre'), categoria = formVal(fd, 'categoria'), tipo = formVal(fd, 'tipo');
         if (!nombre) throw new Error('Ingresa el nombre del contacto.'); if (!categoria) throw new Error('Selecciona una categoría.');
@@ -2330,8 +2434,8 @@
     const lat = point ? point.lat : (d?.latitud ?? ''); const lng = point ? point.lng : (d?.longitud ?? '');
     openModal({
       title: d ? 'Editar local en el mapa' : 'Agregar local en el mapa', size: 'lg', submitText: d ? 'Guardar cambios' : 'Agregar local',
-      html: `${inp('nombre', 'Nombre del local', { value: d?.nombre || '', placeholder: 'Ej. Cevichería Punta Hermosa' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('rubro', 'Rubro', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}${sel('categoria', 'Categoría',CAT_LOCAL, d?.categoria || CAT_LOCAL[0])}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${inp('coords_google', 'Pegar coordenadas de Google Maps', { placeholder: '-12.333512, -76.824589 o enlace con @lat,lng', attrs: 'autocomplete="off"', hint: 'Pega aquí las coordenadas o el enlace de Google Maps y se completarán Latitud y Longitud automáticamente.' })}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud', { type: 'text', value: lat, placeholder: '-12.3335', attrs: 'inputmode="decimal" autocomplete="off"' })}${inp('longitud', 'Longitud', { type: 'text', value: lng, placeholder: '-76.8245', attrs: 'inputmode="decimal" autocomplete="off"' })}</div>${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad…' })}<p class="text-[11px] text-secundario">El local se crea como contacto de tipo <b>Local / delivery</b> y aparecerá en el mapa según su rubro.</p>`,
-      onMount: (form) => wireCoordsGoogle(form),
+      html: `${inp('nombre', 'Nombre del local', { value: d?.nombre || '', placeholder: 'Ej. Cevichería Punta Hermosa' })}<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${sel('rubro', 'Rubro', [['', 'Sin rubro'], ...RUBROS.map(([k, l]) => [k, l])], d?.rubro || '')}${sel('categoria', 'Categoría',CAT_LOCAL, d?.categoria || CAT_LOCAL[0])}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('telefono', 'Teléfono', { value: d?.telefono || '', placeholder: '999 999 999' })}${inp('whatsapp', 'WhatsApp', { value: d?.whatsapp || '', placeholder: '999 999 999' })}</div>${inp('direccion', 'Dirección', { value: d?.direccion || '', placeholder: 'Av. / calle y referencia' })}${inp('coords_google', 'Pegar coordenadas de Google Maps', { placeholder: '-12.333512, -76.824589 o enlace con @lat,lng', attrs: 'autocomplete="off"', hint: 'Pega aquí las coordenadas o el enlace de Google Maps y se completarán Latitud y Longitud automáticamente.' })}${mapPickerHtml()}<div class="grid grid-cols-2 gap-3">${inp('latitud', 'Latitud', { type: 'text', value: lat, placeholder: '-12.3335', attrs: 'inputmode="decimal" autocomplete="off"' })}${inp('longitud', 'Longitud', { type: 'text', value: lng, placeholder: '-76.8245', attrs: 'inputmode="decimal" autocomplete="off"' })}</div>${ta('notas', 'Notas', { value: d?.notas || '', placeholder: 'Horario, especialidad…' })}<p class="text-[11px] text-secundario">El local se crea como contacto de tipo <b>Local / delivery</b> y aparecerá en el mapa según su rubro.</p>`,
+      onMount: (form) => { wireCoordsGoogle(form); wireMapPicker(form); },
       onSubmit: async (fd) => {
         const nombre = formVal(fd, 'nombre'); const la = formCoord(fd, 'latitud'), ln = formCoord(fd, 'longitud');
         if (!nombre) throw new Error('Ingresa el nombre del local.'); if (la == null || ln == null) throw new Error('Ingresa latitud y longitud (o usa “Agregar local tocando el mapa”).');

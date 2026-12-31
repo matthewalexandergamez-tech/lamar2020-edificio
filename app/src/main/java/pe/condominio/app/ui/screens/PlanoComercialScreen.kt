@@ -100,6 +100,7 @@ import pe.condominio.app.ui.components.ScreenHeader
 import pe.condominio.app.ui.components.SelectorField
 import pe.condominio.app.ui.components.SmallPrimaryButton
 import pe.condominio.app.ui.components.SmallSecondaryButton
+import pe.condominio.app.ui.components.UbicacionPickerDialog
 import pe.condominio.app.ui.theme.AzulSuave
 import pe.condominio.app.ui.theme.Borde
 import pe.condominio.app.ui.theme.PrimarioOscuro
@@ -294,6 +295,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
     var latitud by rememberSaveable { mutableStateOf("") }
     var longitud by rememberSaveable { mutableStateOf("") }
     var coordsGoogle by rememberSaveable { mutableStateOf("") }
+    var mostrarSelectorMapa by rememberSaveable { mutableStateOf(false) }
 
     val estadoMapa = remember { EstadoMapa() }
     val listState = rememberLazyListState()
@@ -310,6 +312,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         latitud = String.format(Locale.US, "%.6f", Catalogos.EDIFICIO_LAT)
         longitud = String.format(Locale.US, "%.6f", Catalogos.EDIFICIO_LNG)
         coordsGoogle = ""
+        mostrarSelectorMapa = false
     }
 
     fun abrirNuevo() {
@@ -329,6 +332,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         latitud = local.latitud?.let { String.format(Locale.US, "%.6f", it) }.orEmpty()
         longitud = local.longitud?.let { String.format(Locale.US, "%.6f", it) }.orEmpty()
         coordsGoogle = ""
+        mostrarSelectorMapa = false
         mostrarFormulario = true
     }
 
@@ -775,6 +779,12 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                 placeholder = "-12.333512, -76.824589 o enlace con @lat,lng",
             )
             Spacer(Modifier.height(12.dp))
+            PrimaryButton(
+                texto = "📍 Elegir ubicación en el mapa",
+                onClick = { mostrarSelectorMapa = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppTextField(
                     value = latitud,
@@ -870,6 +880,22 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
             )
             Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (mostrarSelectorMapa) {
+        UbicacionPickerDialog(
+            latInicial = latitud.trim().replace(',', '.').toDoubleOrNull()
+                ?.takeIf { it in -90.0..90.0 },
+            lngInicial = longitud.trim().replace(',', '.').toDoubleOrNull()
+                ?.takeIf { it in -180.0..180.0 },
+            onDismiss = { mostrarSelectorMapa = false },
+            onAceptar = { lat, lng ->
+                latitud = CoordenadasGoogle.formatear(lat)
+                longitud = CoordenadasGoogle.formatear(lng)
+                coordsGoogle = ""
+                mostrarSelectorMapa = false
+            },
+        )
     }
 
     val indiceDetalle = detalleId?.let { id -> filtrados.indexOfFirst { it.id == id } } ?: -1
