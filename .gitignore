@@ -29,3 +29,6 @@ opencode.json
 *.jks
 *.keystore
 keystore.properties
+
+# Web local config (contiene credenciales públicas locales)
+web/config.js
