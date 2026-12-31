@@ -32,7 +32,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          cat > web/config.js <<'EOF'
+          cat > web/config.js <<EOF
           window.SUPABASE_CONFIG = {
             url: "${SUPABASE_URL}",
             anonKey: "${SUPABASE_ANON_KEY}"
