@@ -87,6 +87,8 @@ import pe.condominio.app.ui.CondominioViewModel
 import pe.condominio.app.ui.components.AdminFormSheet
 import pe.condominio.app.ui.components.AppCard
 import pe.condominio.app.ui.components.AppTextField
+import pe.condominio.app.ui.components.BotonCapaMapa
+import pe.condominio.app.ui.components.CapaMapaSatelite
 import pe.condominio.app.ui.components.DetailPagerSheet
 import pe.condominio.app.ui.components.DetailRow
 import pe.condominio.app.ui.components.DetailSeccion
@@ -296,6 +298,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
     var longitud by rememberSaveable { mutableStateOf("") }
     var coordsGoogle by rememberSaveable { mutableStateOf("") }
     var mostrarSelectorMapa by rememberSaveable { mutableStateOf(false) }
+    var mapaSatelite by rememberSaveable { mutableStateOf(false) }
 
     val estadoMapa = remember { EstadoMapa() }
     val listState = rememberLazyListState()
@@ -348,6 +351,11 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
     // Una única instancia de MapView durante toda la estancia en la pantalla:
     // tocar marcadores o recomponer no recrea el mapa ni recarga las teselas.
     val mapView = remember(context) { crearMapView(context) }
+    val capaSatelite = remember(context, mapView) { CapaMapaSatelite(context, mapView) }
+
+    LaunchedEffect(mapView) {
+        if (mapaSatelite) capaSatelite.setSatelite(true)
+    }
 
     DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -363,6 +371,7 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            capaSatelite.liberar()
             mapView.onPause()
             mapView.onDetach()
         }
@@ -511,6 +520,10 @@ fun PlanoComercialScreen(data: AppData, sesion: Usuario, viewModel: CondominioVi
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    BotonCapaMapa(
+                        satelite = mapaSatelite,
+                        onClick = { mapaSatelite = capaSatelite.alternar() },
+                    )
                     BotonMapa(
                         texto = "+",
                         onClick = { mapView.controller.zoomIn() },

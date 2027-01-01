@@ -332,6 +332,37 @@
     escuchar(latEl, true);
     escuchar(lngEl, true);
   }
+  function textoBotonCapa(satelite) { return satelite ? '🗺️ Mapa' : '🛰️ Satélite'; }
+  function crearCapasMapa(map) {
+    const opciones = { maxNativeZoom: 19, maxZoom: 20 };
+    const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      ...opciones, attribution: '© OpenStreetMap',
+    }).addTo(map);
+    const satelite = L.layerGroup();
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      ...opciones, attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+    }).addTo(satelite);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+      ...opciones, attribution: '',
+    }).addTo(satelite);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+      ...opciones, attribution: '',
+    }).addTo(satelite);
+    let activo = false;
+    return {
+      setSatelite(encender) {
+        activo = !!encender;
+        if (activo) {
+          if (map.hasLayer(calles)) map.removeLayer(calles);
+          if (!map.hasLayer(satelite)) satelite.addTo(map);
+        } else {
+          if (map.hasLayer(satelite)) map.removeLayer(satelite);
+          if (!map.hasLayer(calles)) calles.addTo(map);
+        }
+      },
+      esSatelite() { return activo; },
+    };
+  }
   function mapPickerHtml() {
     return `<div class="rounded-2xl border border-borde bg-slate-50 p-3 space-y-2.5" data-map-picker>
       <button type="button" class="btn-primary w-full !py-2.5" data-map-toggle>📍 Elegir ubicación en el mapa</button>
@@ -340,6 +371,7 @@
           <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:700;pointer-events:none;filter:drop-shadow(0 4px 6px rgba(15,23,42,.35));">
             <svg width="40" height="48" viewBox="0 0 24 24" fill="#1F4FD8" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
           </div>
+          <button type="button" data-map-layer class="absolute top-2 right-2 z-[800] bg-white/95 backdrop-blur border border-borde rounded-full px-3 py-2 text-xs font-extrabold text-principal shadow-lg">🛰️ Satélite</button>
         </div>
         <div class="rounded-xl bg-white border border-borde px-3 py-2 text-xs font-bold text-principal text-center" data-map-coords>Lat: —, Lng: —</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -359,9 +391,12 @@
     const coordsEl = root.querySelector('[data-map-coords]');
     const gpsBtn = root.querySelector('[data-map-gps]');
     const okBtn = root.querySelector('[data-map-ok]');
+    const layerBtn = root.querySelector('[data-map-layer]');
     const latEl = form.elements['latitud'], lngEl = form.elements['longitud'];
     if (!toggleBtn || !panel || !canvas || !coordsEl || !gpsBtn || !okBtn || !latEl || !lngEl) return;
     let map = null;
+    let capas = null;
+    let satelite = false;
     const fmt = (n) => Number(n).toFixed(6);
     const actualizarTexto = (lat, lng) => { coordsEl.textContent = `Lat: ${fmt(lat)}, Lng: ${fmt(lng)}`; };
     const leerValor = (el, fallback) => {
@@ -376,8 +411,9 @@
     const initMapa = () => {
       if (map || !window.L) return;
       const lat = leerValor(latEl, EDIFICIO.lat), lng = leerValor(lngEl, EDIFICIO.lng);
-      map = L.map(canvas, { zoomControl: true, scrollWheelZoom: true }).setView([lat, lng], 17);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      map = L.map(canvas, { zoomControl: true, scrollWheelZoom: true, maxZoom: 20 }).setView([lat, lng], 17);
+      capas = crearCapasMapa(map);
+      form._pickerLayers = capas;
       map.on('move', actualizarDesdeMapa);
       map.on('moveend', actualizarDesdeMapa);
       map.on('zoomend', actualizarDesdeMapa);
@@ -427,6 +463,11 @@
       panel.classList.add('hidden');
       toggleBtn.textContent = '📍 Elegir ubicación en el mapa';
       toast('Ubicación seleccionada');
+    });
+    layerBtn?.addEventListener('click', () => {
+      satelite = !satelite;
+      if (capas) capas.setSatelite(satelite);
+      layerBtn.textContent = textoBotonCapa(satelite);
     });
   }
   function comprimirImagenLocal(file, max = 1280, quality = 0.82) {
@@ -2361,7 +2402,8 @@
       <div class="card p-3 space-y-3">${filters}<div class="flex flex-wrap items-center gap-2"><button type="button" class="btn-primary !py-2.5 !px-4 !text-xs" onclick="App.planoGPS()">📍 Usar mi ubicación</button><button type="button" class="btn-ghost !py-2.5 !px-4 !text-xs" onclick="App.planoCentrar()">🏢 Centrar en el edificio</button>${esConserje() ? `<button type="button" class="btn-soft !py-2.5 !px-4 !text-xs" onclick="App.planoElegirPunto()">＋ Agregar local tocando el mapa</button><button type="button" class="btn-ghost !py-2.5 !px-4 !text-xs" onclick="App.openLocalMapaModal()">Agregar con coordenadas</button>` : ''}</div><div id="plano-gps-info" class="text-[11px] text-secundario font-semibold">${esc(userTxt)}</div></div>
       <div class="card overflow-hidden relative">
         <div id="plano-map" class="w-full h-[400px] sm:h-[480px] bg-slate-100 z-0"></div>
-        ${esConserje() ? `<div id="plano-pick-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg">Toca el mapa para fijar la ubicación del local</div>` : ''}
+        <button type="button" id="plano-layer-btn" class="absolute top-3 right-3 z-[600] bg-white/95 backdrop-blur border border-borde rounded-full px-3 py-2 text-xs font-extrabold text-principal shadow-lg">${textoBotonCapa(!!state.ui.planoSatelite)}</button>
+        ${esConserje() ? `<div id="plano-pick-banner" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-[500] bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg text-center max-w-[90%]">Toca el mapa para fijar la ubicación del local</div>` : ''}
       </div>
       <div class="flex items-center justify-between px-1"><h2 class="text-sm font-extrabold text-principal">Locales y servicios con ubicación (${list.length})</h2>${state.planoUser ? `<span class="pill bg-azulSuave text-primarioOscuro">Ordenados por distancia</span>` : ''}</div>
       ${list.length ? `<div class="grid md:grid-cols-2 gap-3.5">${list.map((d) => {
@@ -2380,9 +2422,20 @@
     if (state.tab !== 'plano' || !window.L) return;
     destroyMap();
     const el = document.getElementById('plano-map'); if (!el) return;
-    const map = L.map(el, { zoomControl: true, scrollWheelZoom: true }).setView([EDIFICIO.lat, EDIFICIO.lng], 16);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    const map = L.map(el, { zoomControl: true, scrollWheelZoom: true, maxZoom: 20 }).setView([EDIFICIO.lat, EDIFICIO.lng], 16);
+    const capas = crearCapasMapa(map);
+    let satelite = !!state.ui.planoSatelite;
+    if (satelite) capas.setSatelite(true);
     state.map = map;
+    const layerBtn = document.getElementById('plano-layer-btn');
+    if (layerBtn) {
+      layerBtn.addEventListener('click', () => {
+        satelite = !satelite;
+        state.ui.planoSatelite = satelite;
+        capas.setSatelite(satelite);
+        layerBtn.textContent = textoBotonCapa(satelite);
+      });
+    }
     const bIcon = L.divIcon({ className: '', html: '<div style="width:38px;height:38px;border-radius:14px;background:#0f766e;color:#fff;display:grid;place-items:center;font-size:20px;box-shadow:0 8px 20px rgba(15,118,110,.4);border:2px solid #fff">🏢</div>', iconSize: [38, 38], iconAnchor: [19, 19] });
     L.marker([EDIFICIO.lat, EDIFICIO.lng], { icon: bIcon, zIndexOffset: 500 }).addTo(map).bindPopup(`<b>${esc(EDIFICIO.nombre)}</b><br>${esc(EDIFICIO.direccion)}<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${EDIFICIO.lat},${EDIFICIO.lng}">Cómo llegar</a>`);
     const list = planoFiltrados();

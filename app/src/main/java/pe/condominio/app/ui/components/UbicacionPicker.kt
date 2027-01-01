@@ -133,8 +133,10 @@ fun UbicacionPickerDialog(
 
     val seleccion = remember { mutableStateOf(GeoPoint(lat0, lng0)) }
     val mapView = remember { crearMapViewUbicacion(context, lat0, lng0) }
+    val capaSatelite = remember(mapView) { CapaMapaSatelite(context, mapView) }
     val handlerGps = remember { Handler(Looper.getMainLooper()) }
     var gpsCargando by remember { mutableStateOf(false) }
+    var satelite by remember { mutableStateOf(false) }
     var activo by remember { mutableStateOf(true) }
 
     fun actualizarDesdeCentro() {
@@ -166,6 +168,7 @@ fun UbicacionPickerDialog(
             activo = false
             handlerGps.removeCallbacksAndMessages(null)
             lifecycleOwner.lifecycle.removeObserver(observer)
+            capaSatelite.liberar()
             mapView.onPause()
             mapView.onDetach()
         }
@@ -359,6 +362,13 @@ fun UbicacionPickerDialog(
                             .offset(y = (-24).dp)
                             .size(48.dp)
                             .shadow(6.dp, RoundedCornerShape(24.dp)),
+                    )
+                    BotonCapaMapa(
+                        satelite = satelite,
+                        onClick = { satelite = capaSatelite.alternar() },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
                     )
                 }
 
